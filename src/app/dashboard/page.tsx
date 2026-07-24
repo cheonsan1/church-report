@@ -26,6 +26,16 @@ type ParishReport = {
   department_name: string;
 };
 
+type SmallGroupReport = {
+  id: string;
+  report_date: string;
+  author: string;
+  area: string;
+  department_name: string;
+  meeting_count: number;
+  ministry_report: string;
+};
+
 type Schedule = {
   id: string;
   day_of_week: string;
@@ -39,12 +49,14 @@ export default function DashboardPage() {
 
   const [ssReports, setSsReports] = useState<SundaySchoolReport[]>([]);
   const [parishReports, setParishReports] = useState<ParishReport[]>([]);
+  const [sgReports, setSgReports] = useState<SmallGroupReport[]>([]);
   const [schedules, setSchedules] = useState<Schedule[]>([]);
   
   // Stats
   const [totalSsAttendance, setTotalSsAttendance] = useState(0);
   const [totalNewcomers, setTotalNewcomers] = useState(0);
   const [totalParishAttendance, setTotalParishAttendance] = useState(0);
+  const [totalSgAttendance, setTotalSgAttendance] = useState(0);
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -73,10 +85,22 @@ export default function DashboardPage() {
       const parishData = parishSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as ParishReport));
       setParishReports(parishData);
 
+      // 2.5 소그룹 보고서
+      const sgQuery = query(collection(db, "small_group_reports"), orderBy("created_at", "desc"));
+      const sgSnapshot = await getDocs(sgQuery);
+      
+      const sgData = sgSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as SmallGroupReport));
+      setSgReports(sgData);
+
       // 3. 교구 출석 (총합계산용)
       const attQuery = query(collection(db, "attendance_records"), where("status", "==", "present"));
       const attSnapshot = await getDocs(attQuery);
       setTotalParishAttendance(attSnapshot.size);
+
+      // 3.5 소그룹 출석
+      const sgAttQuery = query(collection(db, "small_group_attendance_records"), where("status", "==", "present"));
+      const sgAttSnapshot = await getDocs(sgAttQuery);
+      setTotalSgAttendance(sgAttSnapshot.size);
 
       // 4. 심방 일정
       const scheduleQuery = query(collection(db, "visitation_schedules"), orderBy("created_at", "desc"), limit(10));
@@ -136,28 +160,46 @@ export default function DashboardPage() {
         </Button>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 md:grid-cols-3 lg:grid-cols-6">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">총 출석 (주일학교+교구)</CardTitle>
+            <CardTitle className="text-sm font-medium">총 출석</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{totalSsAttendance + totalParishAttendance}명</div>
-            <p className="text-xs text-slate-500">전체 누적 출석</p>
+            <div className="text-2xl font-bold">{totalSsAttendance + totalParishAttendance + totalSgAttendance}명</div>
+            <p className="text-xs text-slate-500">모든 사역 누적</p>
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">주일학교 출석</CardTitle>
+            <CardTitle className="text-sm font-medium">주일학교</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{totalSsAttendance}명</div>
-            <p className="text-xs text-slate-500">제출된 보고서 {ssReports.length}건 합산</p>
+            <p className="text-xs text-slate-500">보고서 {ssReports.length}건</p>
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">새가족 등록</CardTitle>
+            <CardTitle className="text-sm font-medium">교구 출석</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{totalParishAttendance}명</div>
+            <p className="text-xs text-slate-500">제출된 보고서 합산</p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">소그룹 모임</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{totalSgAttendance}명</div>
+            <p className="text-xs text-slate-500">제출된 보고서 합산</p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium">새가족</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{totalNewcomers}명</div>
@@ -166,11 +208,11 @@ export default function DashboardPage() {
         </Card>
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">교구 심방 예정</CardTitle>
+            <CardTitle className="text-sm font-medium">심방 예정</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{schedules.length}건</div>
-            <p className="text-xs text-slate-500">제출된 전체 일정</p>
+            <p className="text-xs text-slate-500">전체 일정</p>
           </CardContent>
         </Card>
       </div>
@@ -213,7 +255,23 @@ export default function DashboardPage() {
                 </div>
               ))}
 
-              {ssReports.length === 0 && parishReports.length === 0 && (
+              {/* 소그룹 보고서 표시 */}
+              {sgReports.map(report => (
+                <div key={report.id} className="p-4 border border-orange-100 bg-orange-50/30 rounded-md">
+                  <div className="flex items-center justify-between mb-2">
+                    <div className="font-semibold text-orange-700">{report.department_name} - {report.area}구역 (소그룹)</div>
+                    <div className="text-sm text-slate-500">{report.report_date} / 작성: {report.author}</div>
+                  </div>
+                  <div className="text-sm text-slate-700 mb-2">
+                    모임 인원 {report.meeting_count}명
+                  </div>
+                  <div className="text-xs text-slate-600 bg-white p-2 rounded border border-slate-100 whitespace-pre-wrap">
+                    {report.ministry_report}
+                  </div>
+                </div>
+              ))}
+
+              {ssReports.length === 0 && parishReports.length === 0 && sgReports.length === 0 && (
                 <div className="text-center text-slate-500 py-8">아직 제출된 보고서가 없습니다.</div>
               )}
             </div>

@@ -57,12 +57,19 @@ export default function ParishReport() {
         setAreas([]);
         return;
       }
-      const q = query(collection(db, "members"), where("department_id", "==", selectedDept));
-      const snapshot = await getDocs(q);
-      
-      if (!snapshot.empty) {
-        const uniqueAreas = Array.from(new Set(snapshot.docs.map(doc => doc.data().area))).sort();
-        setAreas(uniqueAreas);
+      try {
+        const q = query(collection(db, "members"), where("department_id", "==", selectedDept));
+        const snapshot = await getDocs(q);
+        
+        if (!snapshot.empty) {
+          const uniqueAreas = Array.from(new Set(snapshot.docs.map(doc => doc.data().area))).sort();
+          setAreas(uniqueAreas);
+        } else {
+          setAreas([]);
+        }
+      } catch (error: any) {
+        console.error("fetchAreas error:", error);
+        alert("구역을 불러오는 중 에러가 발생했습니다: " + error.message);
       }
     }
     fetchAreas();
@@ -74,23 +81,30 @@ export default function ParishReport() {
         setMembers([]);
         return;
       }
-      const q = query(
-        collection(db, "members"), 
-        where("department_id", "==", selectedDept), 
-        where("area", "==", selectedArea), 
-        orderBy("name")
-      );
-      const snapshot = await getDocs(q);
-      
-      if (!snapshot.empty) {
-        const fetchedMembers = snapshot.docs.map(doc => ({ id: doc.id, name: doc.data().name }));
-        setMembers(fetchedMembers);
-        // Reset attendances
-        const initAtt: Record<string, AttendanceRecord> = {};
-        fetchedMembers.forEach(m => {
-          initAtt[m.id] = { memberId: m.id, status: "", notes: "" };
-        });
-        setAttendances(initAtt);
+      try {
+        const q = query(
+          collection(db, "members"), 
+          where("department_id", "==", selectedDept), 
+          where("area", "==", selectedArea), 
+          orderBy("name")
+        );
+        const snapshot = await getDocs(q);
+        
+        if (!snapshot.empty) {
+          const fetchedMembers = snapshot.docs.map(doc => ({ id: doc.id, name: doc.data().name }));
+          setMembers(fetchedMembers);
+          // Reset attendances
+          const initAtt: Record<string, AttendanceRecord> = {};
+          fetchedMembers.forEach(m => {
+            initAtt[m.id] = { memberId: m.id, status: "", notes: "" };
+          });
+          setAttendances(initAtt);
+        } else {
+          setMembers([]);
+        }
+      } catch (error: any) {
+        console.error("Firebase Index Error:", error);
+        alert("데이터베이스 색인(Index)이 필요합니다. 브라우저 개발자 도구(F12)의 Console 탭에서 빨간색 에러 메시지 안의 URL을 클릭해 색인을 생성해주세요!\n\n에러 내용: " + error.message);
       }
     }
     fetchMembers();
@@ -227,7 +241,10 @@ export default function ParishReport() {
                   onChange={e => setSelectedArea(e.target.value)}
                   disabled={!selectedDept}
                   placeholder="구역을 선택해주세요"
-                  options={areas.map(a => ({ label: `${a} 구역`, value: a }))}
+                  options={areas.map(a => {
+                    const areaStr = String(a);
+                    return { label: areaStr.includes('구역') ? areaStr : `${areaStr} 구역`, value: areaStr };
+                  })}
                 />
               </div>
             </div>

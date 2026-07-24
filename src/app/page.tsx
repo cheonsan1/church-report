@@ -23,9 +23,15 @@ export default function Home() {
         const ssQuery = query(ssRef, where("created_at", ">=", dateTimestamp), orderBy("created_at", "desc"));
         const ssSnapshot = await getDocs(ssQuery);
         
+
         const parishRef = collection(db, "parish_reports");
         const parishQuery = query(parishRef, where("created_at", ">=", dateTimestamp), orderBy("created_at", "desc"));
         const parishSnapshot = await getDocs(parishQuery);
+
+        const sgRef = collection(db, "small_group_reports");
+        const sgQuery = query(sgRef, where("created_at", ">=", dateTimestamp), orderBy("created_at", "desc"));
+        const sgSnapshot = await getDocs(sgQuery);
+
 
         const ssData = ssSnapshot.docs.map(doc => {
           const data = doc.data();
@@ -37,6 +43,7 @@ export default function Home() {
           };
         });
 
+
         const parishData = parishSnapshot.docs.map(doc => {
           const data = doc.data();
           return {
@@ -47,7 +54,18 @@ export default function Home() {
           };
         });
 
-        const combined = [...ssData, ...parishData].sort((a, b) => 
+        const sgData = sgSnapshot.docs.map(doc => {
+          const data = doc.data();
+          return {
+            id: doc.id,
+            name: `${data.department_name || '알 수 없음'} ${data.area || ''}구역 (소그룹)`.trim(),
+            type: 'small-group',
+            time: data.created_at?.toDate().toISOString() || new Date().toISOString()
+          };
+        });
+
+        const combined = [...ssData, ...parishData, ...sgData].sort((a, b) => 
+
           new Date(b.time).getTime() - new Date(a.time).getTime()
         );
 
@@ -74,6 +92,7 @@ export default function Home() {
           </p>
         </CardHeader>
         <CardContent className="space-y-4">
+
           <Link href="/report/sunday-school" className="block w-full">
             <Button size="lg" className="w-full h-16 text-lg justify-start px-6">
               <UsersRound className="mr-4 h-6 w-6" />
@@ -87,6 +106,14 @@ export default function Home() {
               교구 보고서 작성
             </Button>
           </Link>
+
+          <Link href="/report/small-group" className="block w-full">
+            <Button size="lg" variant="outline" className="w-full h-16 text-lg justify-start px-6 border-amber-500 text-amber-600 hover:bg-amber-50">
+              <Users className="mr-4 h-6 w-6" />
+              소그룹 보고서 작성
+            </Button>
+          </Link>
+
         </CardContent>
       </Card>
 
@@ -112,11 +139,16 @@ export default function Home() {
                   <li key={idx} className="hover:bg-slate-50 transition-colors">
                     <Link href={`/report/edit?type=${sub.type}&id=${sub.id}`} className="flex items-center justify-between p-3 w-full">
                       <div className="flex items-center">
+
                         <span className={`text-xs font-medium px-2 py-1 rounded-full mr-3 ${
-                          sub.type === 'sunday-school' ? 'bg-blue-100 text-blue-700' : 'bg-green-100 text-green-700'
+                          sub.type === 'sunday-school' ? 'bg-blue-100 text-blue-700' : 
+                          sub.type === 'parish' ? 'bg-green-100 text-green-700' :
+                          'bg-amber-100 text-amber-700'
                         }`}>
-                          {sub.type === 'sunday-school' ? '주일학교' : '교구'}
+                          {sub.type === 'sunday-school' ? '주일학교' : 
+                           sub.type === 'parish' ? '교구' : '소그룹'}
                         </span>
+
                         <span className="font-medium text-sm text-slate-800">{sub.name}</span>
                       </div>
                       <span className="text-xs text-slate-400">{formattedDate}</span>
