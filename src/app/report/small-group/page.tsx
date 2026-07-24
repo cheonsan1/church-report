@@ -160,7 +160,7 @@ export default function SmallGroupReport() {
         }));
       
       if (attendanceInserts.length > 0) {
-        await Promise.all(attendanceInserts.map(att => addDoc(collection(db, "attendance_records"), att)));
+        await Promise.all(attendanceInserts.map(att => addDoc(collection(db, "small_group_attendance_records"), att)));
       }
 
       setIsSubmitting(false);
