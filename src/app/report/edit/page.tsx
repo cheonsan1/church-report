@@ -73,18 +73,21 @@ function EditReportContent() {
                     type === "parish" ? "parish_reports" : 
                     "small_group_reports";
       
-      if (type === "parish" || type === "small-group") {
+      if (type === "small-group") {
+        // Delete related small_group_attendance_records
+        const attQuery = query(collection(db, "small_group_attendance_records"), where("report_id", "==", id));
+        const attSnapshot = await getDocs(attQuery);
+        await Promise.all(attSnapshot.docs.map(d => deleteDoc(doc(db, "small_group_attendance_records", d.id))));
+      } else if (type === "parish") {
         // Delete related attendance_records
         const attQuery = query(collection(db, "attendance_records"), where("report_id", "==", id));
         const attSnapshot = await getDocs(attQuery);
         await Promise.all(attSnapshot.docs.map(d => deleteDoc(doc(db, "attendance_records", d.id))));
         
-        if (type === "parish") {
-          // Delete related visitation_schedules
-          const schQuery = query(collection(db, "visitation_schedules"), where("report_id", "==", id));
-          const schSnapshot = await getDocs(schQuery);
-          await Promise.all(schSnapshot.docs.map(d => deleteDoc(doc(db, "visitation_schedules", d.id))));
-        }
+        // Delete related visitation_schedules
+        const schQuery = query(collection(db, "visitation_schedules"), where("report_id", "==", id));
+        const schSnapshot = await getDocs(schQuery);
+        await Promise.all(schSnapshot.docs.map(d => deleteDoc(doc(db, "visitation_schedules", d.id))));
       }
 
       await deleteDoc(doc(db, table, id));
