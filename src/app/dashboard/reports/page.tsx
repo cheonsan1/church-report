@@ -4,7 +4,8 @@ import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
-import { supabase } from "@/lib/supabase";
+import { db } from "@/lib/firebase";
+import { collection, query, orderBy, getDocs, where } from "firebase/firestore";
 import { ArrowLeft, User, Calendar, MessageSquare, Plus, FileText, CheckCircle, XCircle } from "lucide-react";
 
 type SundaySchoolReport = {
@@ -19,7 +20,7 @@ type SundaySchoolReport = {
   attendance_teacher: number;
   attendance_newcomer: number;
   ministry_report: string;
-  departments: { name: string };
+  department_name: string;
   created_at: string;
 };
 
@@ -28,12 +29,12 @@ type ParishReport = {
   report_date: string;
   author: string;
   area: string;
-  departments: { name: string };
+  department_name: string;
   created_at: string;
   attendance_records: {
     status: string;
     notes: string;
-    members: { name: string };
+    member_name: string;
   }[];
   visitation_schedules: {
     day_of_week: string;
@@ -60,21 +61,48 @@ export default function ReportsPage() {
   async function fetchData() {
     setIsLoading(true);
     
-    // 주일학교
-    const { data: ssData } = await supabase
-      .from("sunday_school_reports")
-      .select("*, departments(name)")
-      .order("created_at", { ascending: false });
-    
-    if (ssData) setSsReports(ssData);
+    try {
+      // 주일학교
+      const ssQuery = query(collection(db, "sunday_school_reports"), orderBy("created_at", "desc"));
+      const ssSnapshot = await getDocs(ssQuery);
+      if (!ssSnapshot.empty) {
+        setSsReports(ssSnapshot.docs.map(doc => {
+          const d = doc.data();
+          return { id: doc.id, ...d, created_at: d.created_at?.toDate().toISOString() } as SundaySchoolReport;
+        }));
+      }
 
-    // 교구
-    const { data: parishData } = await supabase
-      .from("parish_reports")
-      .select("*, departments(name), attendance_records(status, notes, members(name)), visitation_schedules(*)")
-      .order("created_at", { ascending: false });
-    
-    if (parishData) setParishReports(parishData);
+      // 교구
+      const parishQuery = query(collection(db, "parish_reports"), orderBy("created_at", "desc"));
+      const parishSnapshot = await getDocs(parishQuery);
+      if (!parishSnapshot.empty) {
+        const parishData = await Promise.all(parishSnapshot.docs.map(async docSnapshot => {
+          const d = docSnapshot.data();
+          const reportId = docSnapshot.id;
+
+          // Fetch attendance
+          const attQuery = query(collection(db, "attendance_records"), where("report_id", "==", reportId));
+          const attSnapshot = await getDocs(attQuery);
+          const attendances = attSnapshot.docs.map(a => a.data());
+
+          // Fetch schedules
+          const schQuery = query(collection(db, "visitation_schedules"), where("report_id", "==", reportId));
+          const schSnapshot = await getDocs(schQuery);
+          const schedules = schSnapshot.docs.map(s => s.data());
+
+          return { 
+            id: reportId, 
+            ...d, 
+            created_at: d.created_at?.toDate().toISOString(),
+            attendance_records: attendances,
+            visitation_schedules: schedules
+          } as unknown as ParishReport;
+        }));
+        setParishReports(parishData);
+      }
+    } catch (error) {
+      console.error("Failed to fetch reports", error);
+    }
 
     setIsLoading(false);
   }
@@ -149,7 +177,7 @@ export default function ReportsPage() {
             <Card key={report.id} className="overflow-hidden border-blue-100">
               <CardHeader className="bg-blue-50/50 pb-4 border-b border-blue-100">
                 <div className="flex items-center justify-between">
-                  <CardTitle className="text-lg text-blue-800">{report.departments?.name}</CardTitle>
+                  <CardTitle className="text-lg text-blue-800">{report.department_name}</CardTitle>
                   <span className="text-sm text-slate-500 font-medium">{report.report_date}</span>
                 </div>
                 <div className="text-sm text-slate-600 mt-1">작성자: {report.author}</div>
@@ -204,7 +232,7 @@ export default function ReportsPage() {
             <Card key={report.id} className="overflow-hidden border-green-100">
               <CardHeader className="bg-green-50/50 pb-4 border-b border-green-100">
                 <div className="flex items-center justify-between">
-                  <CardTitle className="text-lg text-green-800">{report.departments?.name} - {report.area}구역</CardTitle>
+                  <CardTitle className="text-lg text-green-800">{report.department_name} - {report.area}구역</CardTitle>
                   <span className="text-sm text-slate-500 font-medium">{report.report_date}</span>
                 </div>
                 <div className="text-sm text-slate-600 mt-1">작성자: {report.author}</div>
@@ -226,7 +254,7 @@ export default function ReportsPage() {
                               <XCircle className="w-4 h-4 text-red-500 mt-0.5 shrink-0" />
                             )}
                             <div>
-                              <span className="font-medium mr-2">{att.members?.name}</span>
+                              <span className="font-medium mr-2">{att.member_name}</span>
                               {att.notes && <span className="text-slate-500">({att.notes})</span>}
                             </div>
                           </div>

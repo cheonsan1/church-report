@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
-import { supabase } from "@/lib/supabase";
+import { db } from "@/lib/firebase";
+import { collection, getDocs, addDoc, query, where, orderBy, Timestamp } from "firebase/firestore";
 import { useRouter } from "next/navigation";
 import { Plus, Trash2 } from "lucide-react";
 
@@ -41,12 +42,11 @@ export default function ParishReport() {
 
   useEffect(() => {
     async function fetchDepartments() {
-      const { data } = await supabase
-        .from('departments')
-        .select('id, name')
-        .eq('type', 'parish')
-        .order('name');
-      if (data) setDepartments(data);
+      const q = query(collection(db, "departments"), where("type", "==", "parish"), orderBy("name"));
+      const snapshot = await getDocs(q);
+      if (!snapshot.empty) {
+        setDepartments(snapshot.docs.map(doc => ({ id: doc.id, name: doc.data().name })));
+      }
     }
     fetchDepartments();
   }, []);
@@ -57,13 +57,11 @@ export default function ParishReport() {
         setAreas([]);
         return;
       }
-      const { data } = await supabase
-        .from('members')
-        .select('area')
-        .eq('department_id', selectedDept);
+      const q = query(collection(db, "members"), where("department_id", "==", selectedDept));
+      const snapshot = await getDocs(q);
       
-      if (data) {
-        const uniqueAreas = Array.from(new Set(data.map(d => d.area))).sort();
+      if (!snapshot.empty) {
+        const uniqueAreas = Array.from(new Set(snapshot.docs.map(doc => doc.data().area))).sort();
         setAreas(uniqueAreas);
       }
     }
@@ -76,18 +74,20 @@ export default function ParishReport() {
         setMembers([]);
         return;
       }
-      const { data } = await supabase
-        .from('members')
-        .select('id, name')
-        .eq('department_id', selectedDept)
-        .eq('area', selectedArea)
-        .order('name');
+      const q = query(
+        collection(db, "members"), 
+        where("department_id", "==", selectedDept), 
+        where("area", "==", selectedArea), 
+        orderBy("name")
+      );
+      const snapshot = await getDocs(q);
       
-      if (data) {
-        setMembers(data);
+      if (!snapshot.empty) {
+        const fetchedMembers = snapshot.docs.map(doc => ({ id: doc.id, name: doc.data().name }));
+        setMembers(fetchedMembers);
         // Reset attendances
         const initAtt: Record<string, AttendanceRecord> = {};
-        data.forEach(m => {
+        fetchedMembers.forEach(m => {
           initAtt[m.id] = { memberId: m.id, status: "", notes: "" };
         });
         setAttendances(initAtt);
@@ -134,58 +134,58 @@ export default function ParishReport() {
     
     setIsSubmitting(true);
     
-    // 1. parish_reports 인서트
-    const { data: reportData, error: reportError } = await supabase
-      .from('parish_reports')
-      .insert({
+    try {
+      const deptName = departments.find(d => d.id === selectedDept)?.name || "알 수 없음";
+
+      // 1. parish_reports 인서트
+      const reportRef = await addDoc(collection(db, "parish_reports"), {
         department_id: selectedDept,
+        department_name: deptName,
         area: selectedArea,
         report_date: reportDate,
         author: author,
-        password: password
-      })
-      .select('id')
-      .single();
+        password: password,
+        created_at: Timestamp.now()
+      });
+      const reportId = reportRef.id;
 
-    if (reportError) {
-      alert("보고서 저장 중 오류가 발생했습니다: " + reportError.message);
+      // 2. 출결 기록 인서트
+      const attendanceInserts = Object.values(attendances)
+        .filter(att => att.status !== "") // 상태가 기록된 것만
+        .map(att => ({
+          report_id: reportId,
+          member_id: att.memberId,
+          member_name: members.find(m => m.id === att.memberId)?.name || "",
+          status: att.status,
+          notes: att.notes
+        }));
+      
+      if (attendanceInserts.length > 0) {
+        await Promise.all(attendanceInserts.map(att => addDoc(collection(db, "attendance_records"), att)));
+      }
+
+      // 3. 심방 일정 인서트
+      const scheduleInserts = schedules
+        .filter(s => s.target.trim() !== "")
+        .map(s => ({
+          report_id: reportId,
+          day_of_week: s.dayOfWeek,
+          target: s.target,
+          description: s.description,
+          created_at: Timestamp.now()
+        }));
+      
+      if (scheduleInserts.length > 0) {
+        await Promise.all(scheduleInserts.map(s => addDoc(collection(db, "visitation_schedules"), s)));
+      }
+
       setIsSubmitting(false);
-      return;
+      alert("교구 보고서 제출이 완료되었습니다.");
+      router.push("/");
+    } catch (error: any) {
+      alert("보고서 저장 중 오류가 발생했습니다: " + error.message);
+      setIsSubmitting(false);
     }
-
-    const reportId = reportData.id;
-
-    // 2. 출결 기록 인서트
-    const attendanceInserts = Object.values(attendances)
-      .filter(att => att.status !== "") // 상태가 기록된 것만
-      .map(att => ({
-        report_id: reportId,
-        member_id: att.memberId,
-        status: att.status,
-        notes: att.notes
-      }));
-    
-    if (attendanceInserts.length > 0) {
-      await supabase.from('attendance_records').insert(attendanceInserts);
-    }
-
-    // 3. 심방 일정 인서트
-    const scheduleInserts = schedules
-      .filter(s => s.target.trim() !== "")
-      .map(s => ({
-        report_id: reportId,
-        day_of_week: s.dayOfWeek,
-        target: s.target,
-        description: s.description
-      }));
-    
-    if (scheduleInserts.length > 0) {
-      await supabase.from('visitation_schedules').insert(scheduleInserts);
-    }
-
-    setIsSubmitting(false);
-    alert("교구 보고서 제출이 완료되었습니다.");
-    router.push("/");
   };
 
   return (

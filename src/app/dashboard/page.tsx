@@ -4,7 +4,8 @@ import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
-import { supabase } from "@/lib/supabase";
+import { db } from "@/lib/firebase";
+import { collection, query, orderBy, getDocs, limit, where } from "firebase/firestore";
 
 type SundaySchoolReport = {
   id: string;
@@ -14,7 +15,7 @@ type SundaySchoolReport = {
   attendance_teacher: number;
   attendance_newcomer: number;
   ministry_report: string;
-  departments: { name: string };
+  department_name: string;
 };
 
 type ParishReport = {
@@ -22,7 +23,7 @@ type ParishReport = {
   report_date: string;
   author: string;
   area: string;
-  departments: { name: string };
+  department_name: string;
 };
 
 type Schedule = {
@@ -52,47 +53,39 @@ export default function DashboardPage() {
   }, [isAuthenticated]);
 
   async function fetchDashboardData() {
-    // 1. 주일학교 보고서
-    const { data: ssData } = await supabase
-      .from("sunday_school_reports")
-      .select("*, departments(name)")
-      .order("created_at", { ascending: false });
-    
-    if (ssData) {
+    try {
+      // 1. 주일학교 보고서
+      const ssQuery = query(collection(db, "sunday_school_reports"), orderBy("created_at", "desc"));
+      const ssSnapshot = await getDocs(ssQuery);
+      
+      const ssData = ssSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as SundaySchoolReport));
       setSsReports(ssData);
-      const attSum = ssData.reduce((acc, curr) => acc + curr.attendance_student + curr.attendance_teacher, 0);
-      const newSum = ssData.reduce((acc, curr) => acc + curr.attendance_newcomer, 0);
+      
+      const attSum = ssData.reduce((acc, curr) => acc + (curr.attendance_student || 0) + (curr.attendance_teacher || 0), 0);
+      const newSum = ssData.reduce((acc, curr) => acc + (curr.attendance_newcomer || 0), 0);
       setTotalSsAttendance(attSum);
       setTotalNewcomers(newSum);
-    }
 
-    // 2. 교구 보고서
-    const { data: parishData } = await supabase
-      .from("parish_reports")
-      .select("*, departments(name)")
-      .order("created_at", { ascending: false });
-    
-    if (parishData) {
+      // 2. 교구 보고서
+      const parishQuery = query(collection(db, "parish_reports"), orderBy("created_at", "desc"));
+      const parishSnapshot = await getDocs(parishQuery);
+      
+      const parishData = parishSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as ParishReport));
       setParishReports(parishData);
-    }
 
-    // 3. 교구 출석 (총합계산용)
-    const { count } = await supabase
-      .from("attendance_records")
-      .select("*", { count: 'exact', head: true })
-      .eq("status", "present");
-    
-    setTotalParishAttendance(count || 0);
+      // 3. 교구 출석 (총합계산용)
+      const attQuery = query(collection(db, "attendance_records"), where("status", "==", "present"));
+      const attSnapshot = await getDocs(attQuery);
+      setTotalParishAttendance(attSnapshot.size);
 
-    // 4. 심방 일정
-    const { data: scheduleData } = await supabase
-      .from("visitation_schedules")
-      .select("*")
-      .order("created_at", { ascending: false })
-      .limit(10);
-    
-    if (scheduleData) {
+      // 4. 심방 일정
+      const scheduleQuery = query(collection(db, "visitation_schedules"), orderBy("created_at", "desc"), limit(10));
+      const scheduleSnapshot = await getDocs(scheduleQuery);
+      
+      const scheduleData = scheduleSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Schedule));
       setSchedules(scheduleData);
+    } catch (error) {
+      console.error("Dashboard fetch error:", error);
     }
   }
 
@@ -195,7 +188,7 @@ export default function DashboardPage() {
               {ssReports.map(report => (
                 <div key={report.id} className="p-4 border border-blue-100 bg-blue-50/30 rounded-md">
                   <div className="flex items-center justify-between mb-2">
-                    <div className="font-semibold text-blue-700">{report.departments?.name} (주일학교)</div>
+                    <div className="font-semibold text-blue-700">{report.department_name} (주일학교)</div>
                     <div className="text-sm text-slate-500">{report.report_date} / 작성: {report.author}</div>
                   </div>
                   <div className="text-sm text-slate-700 mb-2">
@@ -211,7 +204,7 @@ export default function DashboardPage() {
               {parishReports.map(report => (
                 <div key={report.id} className="p-4 border border-green-100 bg-green-50/30 rounded-md">
                   <div className="flex items-center justify-between mb-2">
-                    <div className="font-semibold text-green-700">{report.departments?.name} - {report.area}구역</div>
+                    <div className="font-semibold text-green-700">{report.department_name} - {report.area}구역</div>
                     <div className="text-sm text-slate-500">{report.report_date} / 작성: {report.author}</div>
                   </div>
                   <div className="text-xs text-slate-600">

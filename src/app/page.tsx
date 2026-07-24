@@ -5,7 +5,8 @@ import Link from "next/link";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Users, UsersRound, CheckCircle, Clock } from "lucide-react";
-import { supabase } from "@/lib/supabase";
+import { db } from "@/lib/firebase";
+import { collection, query, where, orderBy, getDocs, Timestamp } from "firebase/firestore";
 
 export default function Home() {
   const [recentSubmissions, setRecentSubmissions] = useState<{id: string, name: string, type: string, time: string}[]>([]);
@@ -16,34 +17,35 @@ export default function Home() {
       try {
         const sixDaysAgo = new Date();
         sixDaysAgo.setDate(sixDaysAgo.getDate() - 6);
-        const dateString = sixDaysAgo.toISOString();
+        const dateTimestamp = Timestamp.fromDate(sixDaysAgo);
 
-        const [ssRes, parishRes] = await Promise.all([
-          supabase
-            .from("sunday_school_reports")
-            .select("id, created_at, departments(name)")
-            .gte("created_at", dateString)
-            .order("created_at", { ascending: false }),
-          supabase
-            .from("parish_reports")
-            .select("id, created_at, area, departments(name)")
-            .gte("created_at", dateString)
-            .order("created_at", { ascending: false })
-        ]);
+        const ssRef = collection(db, "sunday_school_reports");
+        const ssQuery = query(ssRef, where("created_at", ">=", dateTimestamp), orderBy("created_at", "desc"));
+        const ssSnapshot = await getDocs(ssQuery);
+        
+        const parishRef = collection(db, "parish_reports");
+        const parishQuery = query(parishRef, where("created_at", ">=", dateTimestamp), orderBy("created_at", "desc"));
+        const parishSnapshot = await getDocs(parishQuery);
 
-        const ssData = (ssRes.data || []).map((d: any) => ({
-          id: d.id,
-          name: d.departments?.name || '알 수 없음',
-          type: 'sunday-school',
-          time: d.created_at
-        }));
+        const ssData = ssSnapshot.docs.map(doc => {
+          const data = doc.data();
+          return {
+            id: doc.id,
+            name: data.department_name || '알 수 없음',
+            type: 'sunday-school',
+            time: data.created_at?.toDate().toISOString() || new Date().toISOString()
+          };
+        });
 
-        const parishData = (parishRes.data || []).map((d: any) => ({
-          id: d.id,
-          name: `${d.departments?.name || '알 수 없음'} ${d.area}구역`,
-          type: 'parish',
-          time: d.created_at
-        }));
+        const parishData = parishSnapshot.docs.map(doc => {
+          const data = doc.data();
+          return {
+            id: doc.id,
+            name: `${data.department_name || '알 수 없음'} ${data.area || ''}구역`.trim(),
+            type: 'parish',
+            time: data.created_at?.toDate().toISOString() || new Date().toISOString()
+          };
+        });
 
         const combined = [...ssData, ...parishData].sort((a, b) => 
           new Date(b.time).getTime() - new Date(a.time).getTime()

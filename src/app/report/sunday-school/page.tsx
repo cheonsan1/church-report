@@ -6,7 +6,8 @@ import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import { Textarea } from "@/components/ui/Textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
-import { supabase } from "@/lib/supabase";
+import { db } from "@/lib/firebase";
+import { collection, getDocs, addDoc, query, where, orderBy, Timestamp } from "firebase/firestore";
 import { useRouter } from "next/navigation";
 
 export default function SundaySchoolReport() {
@@ -30,14 +31,14 @@ export default function SundaySchoolReport() {
 
   useEffect(() => {
     async function fetchDepartments() {
-      const { data, error } = await supabase
-        .from('departments')
-        .select('id, name')
-        .eq('type', 'sunday_school')
-        .order('name');
-      
-      if (data) {
-        setDepartments(data);
+      try {
+        const q = query(collection(db, "departments"), where("type", "==", "sunday_school"), orderBy("name"));
+        const snapshot = await getDocs(q);
+        if (!snapshot.empty) {
+          setDepartments(snapshot.docs.map(doc => ({ id: doc.id, name: doc.data().name })));
+        }
+      } catch (error) {
+        console.error("Failed to fetch departments", error);
       }
     }
     fetchDepartments();
@@ -46,11 +47,12 @@ export default function SundaySchoolReport() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
-    
-    const { error } = await supabase
-      .from('sunday_school_reports')
-      .insert({
+    try {
+      const deptName = departments.find(d => d.id === selectedDept)?.name || '알 수 없음';
+      
+      await addDoc(collection(db, "sunday_school_reports"), {
         department_id: selectedDept,
+        department_name: deptName,
         report_date: reportDate,
         author: author,
         preacher: preacher,
@@ -61,16 +63,16 @@ export default function SundaySchoolReport() {
         attendance_teacher: parseInt(attTeacher) || 0,
         attendance_newcomer: parseInt(attNewcomer) || 0,
         ministry_report: ministryReport,
-        password: password
+        password: password,
+        created_at: Timestamp.now()
       });
 
-    setIsSubmitting(false);
-
-    if (error) {
-      alert("오류가 발생했습니다: " + error.message);
-    } else {
+      setIsSubmitting(false);
       alert("주일학교 보고서 제출이 완료되었습니다.");
       router.push("/");
+    } catch (error: any) {
+      setIsSubmitting(false);
+      alert("오류가 발생했습니다: " + error.message);
     }
   };
 

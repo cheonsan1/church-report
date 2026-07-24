@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import { Settings, Users, FolderTree, Plus, Trash2, Edit2 } from "lucide-react";
-import { supabase } from "@/lib/supabase";
+import { db } from "@/lib/firebase";
+import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, orderBy, query } from "firebase/firestore";
 
 type Department = {
   id: string;
@@ -48,13 +49,23 @@ export default function AdminPage() {
   }, [isAuthenticated]);
 
   async function fetchData() {
-    const [deptRes, memRes] = await Promise.all([
-      supabase.from("departments").select("*").order("name"),
-      supabase.from("members").select("*").order("name"),
-    ]);
+    try {
+      const deptQuery = query(collection(db, "departments"), orderBy("name"));
+      const memQuery = query(collection(db, "members"), orderBy("name"));
 
-    if (deptRes.data) setDepartments(deptRes.data);
-    if (memRes.data) setMembers(memRes.data);
+      const [deptSnapshot, memSnapshot] = await Promise.all([
+        getDocs(deptQuery),
+        getDocs(memQuery)
+      ]);
+
+      const depts = deptSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Department));
+      const mems = memSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Member));
+
+      setDepartments(depts);
+      setMembers(mems);
+    } catch (error) {
+      console.error("Fetch data error:", error);
+    }
   }
 
   const handleLogin = (e: React.FormEvent) => {
@@ -71,27 +82,36 @@ export default function AdminPage() {
     const name = window.prompt(`추가할 ${type === 'sunday_school' ? '주일학교 부서' : '교구'} 이름을 입력하세요:`);
     if (!name || name.trim() === "") return;
 
-    const { error } = await supabase.from("departments").insert({ name: name.trim(), type });
-    if (error) alert("추가 실패: " + error.message);
-    else fetchData();
+    try {
+      await addDoc(collection(db, "departments"), { name: name.trim(), type });
+      fetchData();
+    } catch (error: any) {
+      alert("추가 실패: " + error.message);
+    }
   };
 
   const handleEditDepartment = async (id: string, currentName: string) => {
     const newName = window.prompt("새로운 부서 이름을 입력하세요:", currentName);
     if (!newName || newName.trim() === "" || newName === currentName) return;
 
-    const { error } = await supabase.from("departments").update({ name: newName.trim() }).eq("id", id);
-    if (error) alert("수정 실패: " + error.message);
-    else fetchData();
+    try {
+      await updateDoc(doc(db, "departments", id), { name: newName.trim() });
+      fetchData();
+    } catch (error: any) {
+      alert("수정 실패: " + error.message);
+    }
   };
 
   const handleDeleteDepartment = async (id: string, name: string) => {
     const confirm = window.confirm(`정말 '${name}' 부서를 삭제하시겠습니까?\n이 부서에 소속된 명단과 보고서가 모두 삭제될 수 있습니다.`);
     if (!confirm) return;
 
-    const { error } = await supabase.from("departments").delete().eq("id", id);
-    if (error) alert("삭제 실패: " + error.message);
-    else fetchData();
+    try {
+      await deleteDoc(doc(db, "departments", id));
+      fetchData();
+    } catch (error: any) {
+      alert("삭제 실패: " + error.message);
+    }
   };
 
   // === 성도 관련 함수 ===
@@ -102,18 +122,17 @@ export default function AdminPage() {
       return;
     }
 
-    const { error } = await supabase.from("members").insert({
-      department_id: newMemberDeptId,
-      area: newMemberArea,
-      name: newMemberName
-    });
-
-    if (error) {
-      alert("추가 실패: " + error.message);
-    } else {
+    try {
+      await addDoc(collection(db, "members"), {
+        department_id: newMemberDeptId,
+        area: newMemberArea,
+        name: newMemberName
+      });
       setNewMemberName("");
       setNewMemberArea("");
       fetchData();
+    } catch (error: any) {
+      alert("추가 실패: " + error.message);
     }
   };
 
@@ -121,9 +140,12 @@ export default function AdminPage() {
     const confirm = window.confirm(`정말 ${name} 성도를 명단에서 삭제하시겠습니까?`);
     if (!confirm) return;
 
-    const { error } = await supabase.from("members").delete().eq("id", id);
-    if (error) alert("삭제 실패: " + error.message);
-    else fetchData();
+    try {
+      await deleteDoc(doc(db, "members", id));
+      fetchData();
+    } catch (error: any) {
+      alert("삭제 실패: " + error.message);
+    }
   };
 
   const startEditMember = (member: Member) => {
@@ -139,17 +161,16 @@ export default function AdminPage() {
       return;
     }
 
-    const { error } = await supabase.from("members").update({
-      department_id: editMemberDeptId,
-      area: editMemberArea,
-      name: editMemberName
-    }).eq("id", id);
-
-    if (error) {
-      alert("수정 실패: " + error.message);
-    } else {
+    try {
+      await updateDoc(doc(db, "members", id), {
+        department_id: editMemberDeptId,
+        area: editMemberArea,
+        name: editMemberName
+      });
       setEditingMemberId(null);
       fetchData();
+    } catch (error: any) {
+      alert("수정 실패: " + error.message);
     }
   };
 

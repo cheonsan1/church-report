@@ -5,7 +5,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
-import { supabase } from "@/lib/supabase";
+import { db } from "@/lib/firebase";
+import { doc, getDoc, deleteDoc, collection, query, where, getDocs } from "firebase/firestore";
 import { ArrowLeft, Trash2, Edit } from "lucide-react";
 
 function EditReportContent() {
@@ -30,26 +31,26 @@ function EditReportContent() {
 
   const handleVerifyPassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!password) return;
+    if (!password || !id || !type) return;
 
     setIsLoading(true);
     try {
       const table = type === "sunday-school" ? "sunday_school_reports" : "parish_reports";
       
-      const { data, error } = await supabase
-        .from(table)
-        .select("*")
-        .eq("id", id)
-        .single();
+      const docRef = doc(db, table, id);
+      const docSnap = await getDoc(docRef);
 
-      if (error || !data) {
+      if (!docSnap.exists()) {
         alert("보고서를 찾을 수 없거나 데이터베이스 오류가 발생했습니다.");
-      } else if (data.password === password) {
+      } else {
+        const data = docSnap.data();
+        if (data.password === password) {
         setIsAuthenticated(true);
         setReportData(data);
       } else {
         alert("비밀번호가 일치하지 않습니다.");
       }
+    }
     } catch (err) {
       console.error(err);
       alert("오류가 발생했습니다.");
@@ -59,6 +60,7 @@ function EditReportContent() {
   };
 
   const handleDelete = async () => {
+    if (!id || !type) return;
     if (!confirm("정말로 이 보고서를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.")) {
       return;
     }
@@ -67,13 +69,19 @@ function EditReportContent() {
     try {
       const table = type === "sunday-school" ? "sunday_school_reports" : "parish_reports";
       
-      // Cascade delete is configured in SQL schema (ON DELETE CASCADE), so related records will be deleted automatically.
-      const { error } = await supabase
-        .from(table)
-        .delete()
-        .eq("id", id);
+      if (type === "parish") {
+        // Delete related attendance_records
+        const attQuery = query(collection(db, "attendance_records"), where("report_id", "==", id));
+        const attSnapshot = await getDocs(attQuery);
+        await Promise.all(attSnapshot.docs.map(d => deleteDoc(doc(db, "attendance_records", d.id))));
 
-      if (error) throw error;
+        // Delete related visitation_schedules
+        const schQuery = query(collection(db, "visitation_schedules"), where("report_id", "==", id));
+        const schSnapshot = await getDocs(schQuery);
+        await Promise.all(schSnapshot.docs.map(d => deleteDoc(doc(db, "visitation_schedules", d.id))));
+      }
+
+      await deleteDoc(doc(db, table, id));
 
       alert("성공적으로 삭제되었습니다.");
       router.push("/");
@@ -135,7 +143,7 @@ function EditReportContent() {
           <CardContent className="space-y-6">
             <div className="bg-slate-50 p-4 rounded-md border border-slate-200">
               <p className="text-sm font-medium text-slate-700">작성자: {reportData?.author}</p>
-              <p className="text-sm text-slate-500 mt-1">작성일: {new Date(reportData?.created_at).toLocaleDateString()}</p>
+              <p className="text-sm text-slate-500 mt-1">작성일: {new Date(reportData?.created_at?.toDate ? reportData.created_at.toDate() : reportData?.created_at).toLocaleDateString()}</p>
             </div>
 
             <div className="flex gap-3">
