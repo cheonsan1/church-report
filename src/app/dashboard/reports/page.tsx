@@ -328,20 +328,25 @@ export default function ReportsPage() {
                         )}
                       </div>
                     </div>
-                    {report.students && report.students.filter(s => !s.isAttended).length > 0 && (
+                    {report.students && report.students.length > 0 && (
                       <div>
                         <h4 className="font-semibold flex items-center text-slate-700 mb-2">
-                          <XCircle className="w-4 h-4 mr-1 text-red-500" /> 결석자 및 사유
+                          <Users className="w-4 h-4 mr-1 text-blue-500" /> 학생 출결 내역
                         </h4>
                         <div className="bg-slate-50 rounded-md border border-slate-100 divide-y divide-slate-100">
-                          {report.students.filter(s => !s.isAttended).map((student, idx) => (
+                          {report.students.map((student, idx) => (
                             <div key={idx} className="p-3 text-sm flex items-start gap-2">
+                              {student.isAttended ? (
+                                <CheckCircle className="w-4 h-4 text-green-500 mt-0.5 shrink-0" />
+                              ) : (
+                                <XCircle className="w-4 h-4 text-red-500 mt-0.5 shrink-0" />
+                              )}
                               <div>
                                 <span className="font-medium mr-2">{student.name}</span>
                                 <span className="text-xs text-slate-500 bg-slate-200 px-1.5 py-0.5 rounded mr-2">
                                   {student.grade}학년 {student.classGroup}반
                                 </span>
-                                {student.reason && <span className="text-slate-600">사유: {student.reason}</span>}
+                                {student.reason && <span className="text-slate-600">({student.reason})</span>}
                               </div>
                             </div>
                           ))}
