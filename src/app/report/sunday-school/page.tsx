@@ -77,7 +77,17 @@ export default function SundaySchoolReport() {
             };
           });
           // 클라이언트 측 정렬 (복합 인덱스 오류 방지)
-          fetchedStudents.sort((a, b) => a.name.localeCompare(b.name));
+          fetchedStudents.sort((a, b) => {
+            const aGrade = a.grade || "";
+            const bGrade = b.grade || "";
+            if (aGrade !== bGrade) return aGrade.localeCompare(bGrade);
+            
+            const aClass = a.classGroup || "";
+            const bClass = b.classGroup || "";
+            if (aClass !== bClass) return aClass.localeCompare(bClass);
+            
+            return a.name.localeCompare(b.name);
+          });
           setStudents(fetchedStudents);
         } else {
           setStudents([]);

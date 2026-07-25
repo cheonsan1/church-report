@@ -334,7 +334,17 @@ export default function ReportsPage() {
                           <Users className="w-4 h-4 mr-1 text-blue-500" /> 학생 출결 내역
                         </h4>
                         <div className="bg-slate-50 rounded-md border border-slate-100 divide-y divide-slate-100">
-                          {report.students.map((student, idx) => (
+                          {[...report.students].sort((a, b) => {
+                            const aGrade = a.grade || "";
+                            const bGrade = b.grade || "";
+                            if (aGrade !== bGrade) return aGrade.localeCompare(bGrade);
+                            
+                            const aClass = a.classGroup || "";
+                            const bClass = b.classGroup || "";
+                            if (aClass !== bClass) return aClass.localeCompare(bClass);
+                            
+                            return (a.name || "").localeCompare(b.name || "");
+                          }).map((student, idx) => (
                             <div key={idx} className="p-3 text-sm flex items-start gap-2">
                               {student.isAttended ? (
                                 <CheckCircle className="w-4 h-4 text-green-500 mt-0.5 shrink-0" />
