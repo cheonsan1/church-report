@@ -121,7 +121,7 @@ export default function SundaySchoolReport() {
     try {
       const deptName = departments.find(d => d.id === selectedDept)?.name || '알 수 없음';
       
-      await addDoc(collection(db, "sunday_school_reports"), {
+      const reportRef = await addDoc(collection(db, "sunday_school_reports"), {
         department_id: selectedDept,
         department_name: deptName,
         report_date: reportDate,
