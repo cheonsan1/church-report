@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { db } from "@/lib/firebase";
-import { collection, query, orderBy, getDocs, limit, where } from "firebase/firestore";
+import { collection, query, orderBy, getDocs, limit, where, getDoc, doc } from "firebase/firestore";
 
 type SundaySchoolReport = {
   id: string;
@@ -41,16 +41,20 @@ type Schedule = {
   day_of_week: string;
   target: string;
   description: string;
+  type?: string;
+  department_name?: string;
 };
 
 export default function DashboardPage() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [password, setPassword] = useState("");
+  const [isCheckingLogin, setIsCheckingLogin] = useState(false);
 
   const [ssReports, setSsReports] = useState<SundaySchoolReport[]>([]);
   const [parishReports, setParishReports] = useState<ParishReport[]>([]);
   const [sgReports, setSgReports] = useState<SmallGroupReport[]>([]);
-  const [schedules, setSchedules] = useState<Schedule[]>([]);
+  const [parishSchedules, setParishSchedules] = useState<Schedule[]>([]);
+  const [ssSchedules, setSsSchedules] = useState<Schedule[]>([]);
   
   // Stats
   const [totalSsAttendance, setTotalSsAttendance] = useState(0);
@@ -102,23 +106,37 @@ export default function DashboardPage() {
       const sgAttSnapshot = await getDocs(sgAttQuery);
       setTotalSgAttendance(sgAttSnapshot.size);
 
-      // 4. 심방 일정
-      const scheduleQuery = query(collection(db, "visitation_schedules"), orderBy("created_at", "desc"), limit(10));
+      // 4. 심방 일정 (최근 20건을 가져와 분류)
+      const scheduleQuery = query(collection(db, "visitation_schedules"), orderBy("created_at", "desc"), limit(20));
       const scheduleSnapshot = await getDocs(scheduleQuery);
       
-      const scheduleData = scheduleSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Schedule));
-      setSchedules(scheduleData);
+      const allSchedules = scheduleSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Schedule));
+      setParishSchedules(allSchedules.filter(s => s.type !== "sunday_school"));
+      setSsSchedules(allSchedules.filter(s => s.type === "sunday_school"));
     } catch (error) {
       console.error("Dashboard fetch error:", error);
     }
   }
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (password === "1234") {
+    setIsCheckingLogin(true);
+    let realViewerPass = "1234";
+
+    try {
+      const passDoc = await getDoc(doc(db, "settings", "passwords"));
+      if (passDoc.exists() && passDoc.data().viewer) {
+        realViewerPass = passDoc.data().viewer;
+      }
+    } catch (error) {
+      console.error("Error fetching password:", error);
+    }
+
+    setIsCheckingLogin(false);
+    if (password === realViewerPass) {
       setIsAuthenticated(true);
     } else {
-      alert("비밀번호가 틀렸습니다. (임시 비밀번호: 1234)");
+      alert("비밀번호가 틀렸습니다.");
     }
   };
 
@@ -134,13 +152,15 @@ export default function DashboardPage() {
               <div className="space-y-2">
                 <Input 
                   type="password" 
-                  placeholder="관리자 비밀번호를 입력하세요" 
+                  placeholder="조회 전용 비밀번호를 입력하세요" 
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
                 />
               </div>
-              <Button type="submit" className="w-full">접속하기</Button>
+              <Button type="submit" className="w-full" disabled={isCheckingLogin}>
+                {isCheckingLogin ? "확인 중..." : "접속하기"}
+              </Button>
             </form>
           </CardContent>
         </Card>
@@ -211,7 +231,7 @@ export default function DashboardPage() {
             <CardTitle className="text-sm font-medium">심방 예정</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{schedules.length}건</div>
+            <div className="text-2xl font-bold">{parishSchedules.length + ssSchedules.length}건</div>
             <p className="text-xs text-slate-500">전체 일정</p>
           </CardContent>
         </Card>
@@ -279,32 +299,66 @@ export default function DashboardPage() {
         </Card>
         
         {/* 통합 심방 스케줄 */}
-        <Card className="lg:col-span-3 flex flex-col h-full">
-          <CardHeader>
-            <CardTitle>통합 심방 스케줄</CardTitle>
-          </CardHeader>
-          <CardContent className="flex-1 overflow-y-auto max-h-[500px]">
-            <div className="space-y-4">
-              {schedules.map((schedule) => (
-                <div key={schedule.id} className="flex gap-4 p-3 bg-slate-50 rounded-md border border-slate-100">
-                  <div className="flex shrink-0 items-center justify-center w-10 h-10 rounded-full bg-white font-bold text-primary border border-primary/20 shadow-sm">
-                    {schedule.day_of_week}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="font-medium text-sm truncate">{schedule.target}</div>
-                    <div className="text-xs text-slate-500 truncate mt-1">
-                      {schedule.description || "상세 내용 없음"}
+        <div className="lg:col-span-3 flex flex-col h-full space-y-4">
+          <Card className="flex-1 flex flex-col">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-lg">교구 심방 스케줄</CardTitle>
+            </CardHeader>
+            <CardContent className="flex-1 overflow-y-auto max-h-[250px]">
+              <div className="space-y-4">
+                {parishSchedules.map((schedule) => (
+                  <div key={schedule.id} className="flex gap-4 p-3 bg-slate-50 rounded-md border border-slate-100">
+                    <div className="flex shrink-0 items-center justify-center w-10 h-10 rounded-full bg-white font-bold text-primary border border-primary/20 shadow-sm">
+                      {schedule.day_of_week}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="font-medium text-sm truncate">{schedule.target}</div>
+                      <div className="text-xs text-slate-500 truncate mt-1">
+                        {schedule.description || "상세 내용 없음"}
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                ))}
 
-              {schedules.length === 0 && (
-                <div className="text-center text-slate-500 py-8">등록된 심방 일정이 없습니다.</div>
-              )}
-            </div>
-          </CardContent>
-        </Card>
+                {parishSchedules.length === 0 && (
+                  <div className="text-center text-slate-500 py-8">등록된 심방 일정이 없습니다.</div>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className="flex-1 flex flex-col">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-lg">주일학교 심방 스케줄</CardTitle>
+            </CardHeader>
+            <CardContent className="flex-1 overflow-y-auto max-h-[250px]">
+              <div className="space-y-4">
+                {ssSchedules.map((schedule) => (
+                  <div key={schedule.id} className="flex gap-4 p-3 bg-blue-50 rounded-md border border-blue-100">
+                    <div className="flex shrink-0 items-center justify-center w-10 h-10 rounded-full bg-white font-bold text-blue-600 border border-blue-200 shadow-sm">
+                      {schedule.day_of_week}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 mb-1">
+                        <span className="text-xs font-semibold bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded">
+                          {schedule.department_name}
+                        </span>
+                        <div className="font-medium text-sm truncate text-blue-900">{schedule.target}</div>
+                      </div>
+                      <div className="text-xs text-blue-700 truncate">
+                        {schedule.description || "상세 내용 없음"}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+
+                {ssSchedules.length === 0 && (
+                  <div className="text-center text-slate-500 py-8">등록된 심방 일정이 없습니다.</div>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+        </div>
       </div>
     </div>
   );

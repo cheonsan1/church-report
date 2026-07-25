@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { db } from "@/lib/firebase";
-import { collection, query, orderBy, getDocs, where } from "firebase/firestore";
+import { collection, query, orderBy, getDocs, where, getDoc, doc } from "firebase/firestore";
 import { ArrowLeft, User, Calendar, MessageSquare, Plus, FileText, CheckCircle, XCircle } from "lucide-react";
 
 type SundaySchoolReport = {
@@ -22,6 +22,18 @@ type SundaySchoolReport = {
   ministry_report: string;
   department_name: string;
   created_at: string;
+  students: {
+    name: string;
+    isAttended: boolean;
+    reason: string;
+    grade: string;
+    classGroup: string;
+  }[];
+  visitation_schedules: {
+    day_of_week: string;
+    target: string;
+    description: string;
+  }[];
 };
 
 type SmallGroupReport = {
@@ -62,6 +74,7 @@ type ParishReport = {
 export default function ReportsPage() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [password, setPassword] = useState("");
+  const [isCheckingLogin, setIsCheckingLogin] = useState(false);
 
   const [activeTab, setActiveTab] = useState<"sunday" | "parish" | "small-group">("sunday");
   const [ssReports, setSsReports] = useState<SundaySchoolReport[]>([]);
@@ -83,10 +96,22 @@ export default function ReportsPage() {
       const ssQuery = query(collection(db, "sunday_school_reports"), orderBy("created_at", "desc"));
       const ssSnapshot = await getDocs(ssQuery);
       if (!ssSnapshot.empty) {
-        setSsReports(ssSnapshot.docs.map(doc => {
-          const d = doc.data();
-          return { id: doc.id, ...d, created_at: d.created_at?.toDate().toISOString() } as SundaySchoolReport;
+        const ssData = await Promise.all(ssSnapshot.docs.map(async docSnapshot => {
+          const d = docSnapshot.data();
+          const reportId = docSnapshot.id;
+
+          const schQuery = query(collection(db, "visitation_schedules"), where("report_id", "==", reportId));
+          const schSnapshot = await getDocs(schQuery);
+          const schedules = schSnapshot.docs.map(s => s.data());
+
+          return { 
+            id: reportId, 
+            ...d, 
+            created_at: d.created_at?.toDate().toISOString(),
+            visitation_schedules: schedules
+          } as unknown as SundaySchoolReport;
         }));
+        setSsReports(ssData);
       }
 
       // 소그룹
@@ -97,7 +122,7 @@ export default function ReportsPage() {
           const d = docSnapshot.data();
           const reportId = docSnapshot.id;
 
-          const attQuery = query(collection(db, "attendance_records"), where("report_id", "==", reportId));
+          const attQuery = query(collection(db, "small_group_attendance_records"), where("report_id", "==", reportId));
           const attSnapshot = await getDocs(attQuery);
           const attendances = attSnapshot.docs.map(a => a.data());
 
@@ -146,12 +171,25 @@ export default function ReportsPage() {
     setIsLoading(false);
   }
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (password === "1234") {
+    setIsCheckingLogin(true);
+    let realViewerPass = "1234";
+
+    try {
+      const passDoc = await getDoc(doc(db, "settings", "passwords"));
+      if (passDoc.exists() && passDoc.data().viewer) {
+        realViewerPass = passDoc.data().viewer;
+      }
+    } catch (error) {
+      console.error("Error fetching password:", error);
+    }
+
+    setIsCheckingLogin(false);
+    if (password === realViewerPass) {
       setIsAuthenticated(true);
     } else {
-      alert("비밀번호가 틀렸습니다. (임시 비밀번호: 1234)");
+      alert("비밀번호가 틀렸습니다.");
     }
   };
 
@@ -167,13 +205,15 @@ export default function ReportsPage() {
               <div className="space-y-2">
                 <Input 
                   type="password" 
-                  placeholder="관리자 비밀번호를 입력하세요" 
+                  placeholder="조회 전용 비밀번호를 입력하세요" 
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
                 />
               </div>
-              <Button type="submit" className="w-full">접속하기</Button>
+              <Button type="submit" className="w-full" disabled={isCheckingLogin}>
+                {isCheckingLogin ? "확인 중..." : "접속하기"}
+              </Button>
             </form>
           </CardContent>
         </Card>
@@ -255,13 +295,59 @@ export default function ReportsPage() {
                       </ul>
                     </div>
                   </div>
-                  <div>
-                    <h4 className="font-semibold flex items-center text-slate-700 mb-2">
-                      <FileText className="w-4 h-4 mr-1 text-purple-500" /> 주간 사역 보고
-                    </h4>
-                    <div className="text-sm text-slate-700 bg-slate-50 p-4 rounded-md border border-slate-100 whitespace-pre-wrap min-h-[150px]">
-                      {report.ministry_report || "내용 없음"}
+                  <div className="space-y-4">
+                    <div>
+                      <h4 className="font-semibold flex items-center text-slate-700 mb-2">
+                        <FileText className="w-4 h-4 mr-1 text-purple-500" /> 주간 사역 보고
+                      </h4>
+                      <div className="text-sm text-slate-700 bg-slate-50 p-4 rounded-md border border-slate-100 whitespace-pre-wrap min-h-[120px]">
+                        {report.ministry_report || "내용 없음"}
+                      </div>
                     </div>
+                    <div>
+                      <h4 className="font-semibold flex items-center text-slate-700 mb-2">
+                        <Calendar className="w-4 h-4 mr-1 text-orange-500" /> 주중 심방 일정
+                      </h4>
+                      <div className="space-y-2">
+                        {report.visitation_schedules && report.visitation_schedules.length > 0 ? (
+                          report.visitation_schedules.map((schedule, idx) => (
+                            <div key={idx} className="flex gap-3 p-3 bg-slate-50 border border-slate-100 rounded-md">
+                              <div className="w-8 h-8 rounded-full bg-white flex items-center justify-center text-sm font-bold border border-slate-200 text-slate-700 shrink-0">
+                                {schedule.day_of_week}
+                              </div>
+                              <div>
+                                <div className="font-medium text-sm">{schedule.target}</div>
+                                {schedule.description && <div className="text-xs text-slate-500 mt-1">{schedule.description}</div>}
+                              </div>
+                            </div>
+                          ))
+                        ) : (
+                          <div className="bg-slate-50 border border-slate-100 rounded-md p-4 text-sm text-slate-500 text-center">
+                            계획된 심방 일정이 없습니다.
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    {report.students && report.students.filter(s => !s.isAttended).length > 0 && (
+                      <div>
+                        <h4 className="font-semibold flex items-center text-slate-700 mb-2">
+                          <XCircle className="w-4 h-4 mr-1 text-red-500" /> 결석자 및 사유
+                        </h4>
+                        <div className="bg-slate-50 rounded-md border border-slate-100 divide-y divide-slate-100">
+                          {report.students.filter(s => !s.isAttended).map((student, idx) => (
+                            <div key={idx} className="p-3 text-sm flex items-start gap-2">
+                              <div>
+                                <span className="font-medium mr-2">{student.name}</span>
+                                <span className="text-xs text-slate-500 bg-slate-200 px-1.5 py-0.5 rounded mr-2">
+                                  {student.grade}학년 {student.classGroup}반
+                                </span>
+                                {student.reason && <span className="text-slate-600">사유: {student.reason}</span>}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               </CardContent>

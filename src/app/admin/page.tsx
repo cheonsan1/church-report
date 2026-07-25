@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import { Settings, Users, FolderTree, Plus, Trash2, Edit2 } from "lucide-react";
 import { db } from "@/lib/firebase";
-import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, orderBy, query } from "firebase/firestore";
+import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, orderBy, query, getDoc, setDoc } from "firebase/firestore";
 
 type Department = {
   id: string;
@@ -20,11 +20,18 @@ type Member = {
   name: string;
   area: string;
   department_id: string;
+  grade?: string;
+  classGroup?: string;
 };
 
 export default function AdminPage() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [password, setPassword] = useState("");
+  const [isCheckingLogin, setIsCheckingLogin] = useState(false);
+
+  const [adminPassSetting, setAdminPassSetting] = useState("");
+  const [viewerPassSetting, setViewerPassSetting] = useState("");
+  const [isSavingPass, setIsSavingPass] = useState(false);
 
   const [departments, setDepartments] = useState<Department[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
@@ -34,12 +41,16 @@ export default function AdminPage() {
   // 새 성도 추가용 상태
   const [newMemberName, setNewMemberName] = useState("");
   const [newMemberArea, setNewMemberArea] = useState("");
+  const [newMemberGrade, setNewMemberGrade] = useState("");
+  const [newMemberClassGroup, setNewMemberClassGroup] = useState("");
   const [newMemberDeptId, setNewMemberDeptId] = useState("");
 
   // 성도 수정용 상태
   const [editingMemberId, setEditingMemberId] = useState<string | null>(null);
   const [editMemberName, setEditMemberName] = useState("");
   const [editMemberArea, setEditMemberArea] = useState("");
+  const [editMemberGrade, setEditMemberGrade] = useState("");
+  const [editMemberClassGroup, setEditMemberClassGroup] = useState("");
   const [editMemberDeptId, setEditMemberDeptId] = useState("");
 
   useEffect(() => {
@@ -63,17 +74,59 @@ export default function AdminPage() {
 
       setDepartments(depts);
       setMembers(mems);
+      const passDoc = await getDoc(doc(db, "settings", "passwords"));
+      if (passDoc.exists()) {
+        const data = passDoc.data();
+        setAdminPassSetting(data.admin || "1234");
+        setViewerPassSetting(data.viewer || "1234");
+      } else {
+        setAdminPassSetting("1234");
+        setViewerPassSetting("1234");
+      }
     } catch (error) {
       console.error("Fetch data error:", error);
     }
   }
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleUpdatePasswords = async () => {
+    if (!adminPassSetting || !viewerPassSetting) {
+      alert("비밀번호를 입력해주세요.");
+      return;
+    }
+    
+    setIsSavingPass(true);
+    try {
+      await setDoc(doc(db, "settings", "passwords"), {
+        admin: adminPassSetting,
+        viewer: viewerPassSetting
+      });
+      alert("비밀번호가 성공적으로 변경되었습니다.");
+    } catch (error: any) {
+      alert("비밀번호 변경 실패: " + error.message);
+    } finally {
+      setIsSavingPass(false);
+    }
+  };
+
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (password === "1234") {
+    setIsCheckingLogin(true);
+    let realAdminPass = "1234";
+
+    try {
+      const passDoc = await getDoc(doc(db, "settings", "passwords"));
+      if (passDoc.exists() && passDoc.data().admin) {
+        realAdminPass = passDoc.data().admin;
+      }
+    } catch (error) {
+      console.error("Error fetching password:", error);
+    }
+
+    setIsCheckingLogin(false);
+    if (password === realAdminPass) {
       setIsAuthenticated(true);
     } else {
-      alert("비밀번호가 틀렸습니다. (임시 비밀번호: 1234)");
+      alert("비밀번호가 틀렸습니다.");
     }
   };
 
@@ -117,19 +170,42 @@ export default function AdminPage() {
   // === 성도 관련 함수 ===
   const handleAddMember = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newMemberDeptId || !newMemberArea || !newMemberName) {
-      alert("교구, 구역, 이름을 모두 입력해주세요.");
+    const isSundaySchool = departments.find(d => d.id === newMemberDeptId)?.type === 'sunday_school';
+
+    if (!newMemberDeptId || !newMemberName) {
+      alert("부서와 이름을 입력해주세요.");
+      return;
+    }
+
+    if (isSundaySchool && (!newMemberGrade || !newMemberClassGroup)) {
+      alert("학년과 반을 입력해주세요.");
+      return;
+    } else if (!isSundaySchool && !newMemberArea) {
+      alert("구역을 입력해주세요.");
       return;
     }
 
     try {
-      await addDoc(collection(db, "members"), {
+      const data: any = {
         department_id: newMemberDeptId,
-        area: newMemberArea,
         name: newMemberName
-      });
+      };
+
+      if (isSundaySchool) {
+        data.grade = newMemberGrade;
+        data.classGroup = newMemberClassGroup;
+        data.area = ""; // 주일학교는 구역 없음
+      } else {
+        data.area = newMemberArea;
+        data.grade = "";
+        data.classGroup = "";
+      }
+
+      await addDoc(collection(db, "members"), data);
       setNewMemberName("");
       setNewMemberArea("");
+      setNewMemberGrade("");
+      setNewMemberClassGroup("");
       fetchData();
     } catch (error: any) {
       alert("추가 실패: " + error.message);
@@ -151,22 +227,45 @@ export default function AdminPage() {
   const startEditMember = (member: Member) => {
     setEditingMemberId(member.id);
     setEditMemberName(member.name);
-    setEditMemberArea(member.area);
+    setEditMemberArea(member.area || "");
+    setEditMemberGrade(member.grade || "");
+    setEditMemberClassGroup(member.classGroup || "");
     setEditMemberDeptId(member.department_id);
   };
 
   const handleUpdateMember = async (id: string) => {
-    if (!editMemberDeptId || !editMemberArea || !editMemberName) {
-      alert("교구, 구역, 이름을 모두 입력해주세요.");
+    const isSundaySchool = departments.find(d => d.id === editMemberDeptId)?.type === 'sunday_school';
+
+    if (!editMemberDeptId || !editMemberName) {
+      alert("부서와 이름을 입력해주세요.");
+      return;
+    }
+
+    if (isSundaySchool && (!editMemberGrade || !editMemberClassGroup)) {
+      alert("학년과 반을 입력해주세요.");
+      return;
+    } else if (!isSundaySchool && !editMemberArea) {
+      alert("구역을 입력해주세요.");
       return;
     }
 
     try {
-      await updateDoc(doc(db, "members", id), {
+      const data: any = {
         department_id: editMemberDeptId,
-        area: editMemberArea,
         name: editMemberName
-      });
+      };
+
+      if (isSundaySchool) {
+        data.grade = editMemberGrade;
+        data.classGroup = editMemberClassGroup;
+        data.area = ""; // 주일학교는 구역 없음
+      } else {
+        data.area = editMemberArea;
+        data.grade = "";
+        data.classGroup = "";
+      }
+
+      await updateDoc(doc(db, "members", id), data);
       setEditingMemberId(null);
       fetchData();
     } catch (error: any) {
@@ -297,16 +396,35 @@ export default function AdminPage() {
                   required
                   value={newMemberDeptId}
                   onChange={e => setNewMemberDeptId(e.target.value)}
-                  placeholder="교구 선택"
-                  options={departments.filter(d => d.type === 'parish').map(d => ({ label: d.name, value: d.id }))}
+                  placeholder="부서 선택"
+                  options={departments.map(d => ({ label: `${d.name} (${d.type === 'parish' ? '교구' : '주일학교'})`, value: d.id }))}
                 />
-                <Input 
-                  className="w-20"
-                  placeholder="구역" 
-                  required
-                  value={newMemberArea}
-                  onChange={e => setNewMemberArea(e.target.value)}
-                />
+                {departments.find(d => d.id === newMemberDeptId)?.type === 'sunday_school' ? (
+                  <>
+                    <Input 
+                      className="w-16"
+                      placeholder="학년" 
+                      required
+                      value={newMemberGrade}
+                      onChange={e => setNewMemberGrade(e.target.value)}
+                    />
+                    <Input 
+                      className="w-16"
+                      placeholder="반" 
+                      required
+                      value={newMemberClassGroup}
+                      onChange={e => setNewMemberClassGroup(e.target.value)}
+                    />
+                  </>
+                ) : (
+                  <Input 
+                    className="w-20"
+                    placeholder="구역" 
+                    required={!!newMemberDeptId}
+                    value={newMemberArea}
+                    onChange={e => setNewMemberArea(e.target.value)}
+                  />
+                )}
               </div>
               <div className="flex gap-2">
                 <Input 
@@ -323,12 +441,12 @@ export default function AdminPage() {
             {/* 검색 및 리스트 */}
             <div className="flex gap-2 mb-4">
               <Select 
-                className="w-32"
+                className="w-40"
                 value={searchDeptId}
                 onChange={e => setSearchDeptId(e.target.value)}
                 options={[
-                  { label: "전체 교구", value: "all" },
-                  ...departments.filter(d => d.type === 'parish').map(d => ({ label: d.name, value: d.id }))
+                  { label: "전체 부서", value: "all" },
+                  ...departments.map(d => ({ label: `${d.name} (${d.type === 'parish' ? '교구' : '주일학교'})`, value: d.id }))
                 ]}
               />
               <Input 
@@ -349,14 +467,31 @@ export default function AdminPage() {
                           className="flex-1"
                           value={editMemberDeptId}
                           onChange={e => setEditMemberDeptId(e.target.value)}
-                          options={departments.filter(d => d.type === 'parish').map(d => ({ label: d.name, value: d.id }))}
+                          options={departments.map(d => ({ label: `${d.name} (${d.type === 'parish' ? '교구' : '주일학교'})`, value: d.id }))}
                         />
-                        <Input 
-                          className="w-20"
-                          placeholder="구역" 
-                          value={editMemberArea}
-                          onChange={e => setEditMemberArea(e.target.value)}
-                        />
+                        {departments.find(d => d.id === editMemberDeptId)?.type === 'sunday_school' ? (
+                          <>
+                            <Input 
+                              className="w-16"
+                              placeholder="학년" 
+                              value={editMemberGrade}
+                              onChange={e => setEditMemberGrade(e.target.value)}
+                            />
+                            <Input 
+                              className="w-16"
+                              placeholder="반" 
+                              value={editMemberClassGroup}
+                              onChange={e => setEditMemberClassGroup(e.target.value)}
+                            />
+                          </>
+                        ) : (
+                          <Input 
+                            className="w-20"
+                            placeholder="구역" 
+                            value={editMemberArea}
+                            onChange={e => setEditMemberArea(e.target.value)}
+                          />
+                        )}
                       </div>
                       <div className="flex gap-2">
                         <Input 
@@ -374,7 +509,12 @@ export default function AdminPage() {
                       <div>
                         <div className="font-medium text-sm">{member.name}</div>
                         <div className="text-xs text-slate-500 mt-0.5">
-                          {departments.find(d => d.id === member.department_id)?.name || '알수없음'} / {member.area}구역
+                          {(() => {
+                            const dept = departments.find(d => d.id === member.department_id);
+                            if (!dept) return '알수없음';
+                            if (dept.type === 'sunday_school') return `${dept.name} / ${member.grade}학년 ${member.classGroup}반`;
+                            return `${dept.name} / ${member.area}구역`;
+                          })()}
                         </div>
                       </div>
                       <div className="flex gap-1">
@@ -405,6 +545,45 @@ export default function AdminPage() {
                   검색 결과가 없습니다.
                 </div>
               )}
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      <div className="mt-8">
+        <Card className="border-slate-200">
+          <CardHeader className="bg-slate-50/50 pb-4 border-b border-slate-100">
+            <CardTitle className="text-lg flex items-center text-slate-800">
+              <Settings className="w-5 h-5 mr-2 text-slate-500" /> 시스템 비밀번호 설정
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="pt-6">
+            <div className="grid md:grid-cols-2 gap-6">
+              <div className="space-y-2">
+                <label className="text-sm font-medium text-slate-700">관리자 접속 비밀번호</label>
+                <p className="text-xs text-slate-500">현재 관리자 페이지에 접속하기 위한 비밀번호입니다.</p>
+                <Input 
+                  type="text" 
+                  value={adminPassSetting}
+                  onChange={(e) => setAdminPassSetting(e.target.value)}
+                  placeholder="관리자 비밀번호"
+                />
+              </div>
+              <div className="space-y-2">
+                <label className="text-sm font-medium text-slate-700">조회 전용 접속 비밀번호</label>
+                <p className="text-xs text-slate-500">대시보드 및 전체 보고서 상세 조회에 접속하기 위한 비밀번호입니다.</p>
+                <Input 
+                  type="text" 
+                  value={viewerPassSetting}
+                  onChange={(e) => setViewerPassSetting(e.target.value)}
+                  placeholder="조회 전용 비밀번호"
+                />
+              </div>
+            </div>
+            <div className="mt-6 flex justify-end">
+              <Button onClick={handleUpdatePasswords} disabled={isSavingPass}>
+                {isSavingPass ? "저장 중..." : "비밀번호 저장"}
+              </Button>
             </div>
           </CardContent>
         </Card>
