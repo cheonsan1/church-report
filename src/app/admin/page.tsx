@@ -37,6 +37,7 @@ export default function AdminPage() {
   const [members, setMembers] = useState<Member[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchDeptId, setSearchDeptId] = useState("all");
+  const [searchArea, setSearchArea] = useState("all");
 
   // 새 성도 추가용 상태
   const [newMemberName, setNewMemberName] = useState("");
@@ -276,7 +277,22 @@ export default function AdminPage() {
   const filteredMembers = members.filter(m => {
     const matchesName = m.name.includes(searchQuery);
     const matchesDept = searchDeptId === "all" || m.department_id === searchDeptId;
-    return matchesName && matchesDept;
+    const matchesArea = searchArea === "all" || m.area === searchArea;
+    return matchesName && matchesDept && matchesArea;
+  });
+
+  const uniqueAreas = Array.from(new Set(
+    members
+      .filter(m => searchDeptId === "all" || m.department_id === searchDeptId)
+      .map(m => m.area)
+      .filter(a => a)
+  )).sort((a, b) => {
+    const numA = parseInt(a);
+    const numB = parseInt(b);
+    if (!isNaN(numA) && !isNaN(numB)) {
+      return numA - numB;
+    }
+    return a.localeCompare(b);
   });
 
   if (!isAuthenticated) {
@@ -443,10 +459,22 @@ export default function AdminPage() {
               <Select 
                 className="w-40"
                 value={searchDeptId}
-                onChange={e => setSearchDeptId(e.target.value)}
+                onChange={e => {
+                  setSearchDeptId(e.target.value);
+                  setSearchArea("all");
+                }}
                 options={[
                   { label: "전체 부서", value: "all" },
                   ...departments.map(d => ({ label: `${d.name} (${d.type === 'parish' ? '교구' : '주일학교'})`, value: d.id }))
+                ]}
+              />
+              <Select 
+                className="w-32"
+                value={searchArea}
+                onChange={e => setSearchArea(e.target.value)}
+                options={[
+                  { label: "전체 구역", value: "all" },
+                  ...uniqueAreas.map(area => ({ label: `${area}구역`, value: area }))
                 ]}
               />
               <Input 
