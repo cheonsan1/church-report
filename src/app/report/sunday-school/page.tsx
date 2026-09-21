@@ -9,7 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { db } from "@/lib/firebase";
 import { collection, getDocs, addDoc, query, where, orderBy, Timestamp } from "firebase/firestore";
 import { useRouter } from "next/navigation";
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2, Loader2 } from "lucide-react";
 
 type Schedule = {
   dayOfWeek: string;
@@ -21,6 +21,8 @@ export default function SundaySchoolReport() {
   const router = useRouter();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [departments, setDepartments] = useState<{id: string, name: string}[]>([]);
+  const [isLoadingDepts, setIsLoadingDepts] = useState(false);
+  const [isLoadingStudents, setIsLoadingStudents] = useState(false);
   
   // 폼 상태
   const [reportDate, setReportDate] = useState("");
@@ -42,14 +44,21 @@ export default function SundaySchoolReport() {
 
   useEffect(() => {
     async function fetchDepartments() {
+      setIsLoadingDepts(true);
       try {
-        const q = query(collection(db, "departments"), where("type", "==", "sunday_school"), orderBy("name"));
+        const q = query(collection(db, "departments"), where("type", "==", "sunday_school"));
         const snapshot = await getDocs(q);
         if (!snapshot.empty) {
-          setDepartments(snapshot.docs.map(doc => ({ id: doc.id, name: doc.data().name })));
+          const list = snapshot.docs.map(doc => ({ id: doc.id, name: doc.data().name || "" }));
+          list.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+          setDepartments(list);
+        } else {
+          setDepartments([]);
         }
       } catch (error) {
         console.error("Failed to fetch departments", error);
+      } finally {
+        setIsLoadingDepts(false);
       }
     }
     fetchDepartments();
@@ -61,6 +70,7 @@ export default function SundaySchoolReport() {
         setStudents([]);
         return;
       }
+      setIsLoadingStudents(true);
       try {
         const q = query(collection(db, "members"), where("department_id", "==", selectedDept));
         const snapshot = await getDocs(q);
@@ -94,6 +104,8 @@ export default function SundaySchoolReport() {
         }
       } catch (error) {
         console.error("Failed to fetch students", error);
+      } finally {
+        setIsLoadingStudents(false);
       }
     }
     fetchStudents();
@@ -196,7 +208,8 @@ export default function SundaySchoolReport() {
                   required
                   value={selectedDept}
                   onChange={e => setSelectedDept(e.target.value)}
-                  placeholder="부서를 선택해주세요"
+                  disabled={isLoadingDepts}
+                  placeholder={isLoadingDepts ? "부서를 불러오는 중..." : "부서를 선택해주세요"}
                   options={departments.map(d => ({ label: d.name, value: d.id }))}
                 />
               </div>
@@ -235,7 +248,16 @@ export default function SundaySchoolReport() {
                   <Plus className="w-4 h-4 mr-1" /> 명단 추가
                 </Button>
               </div>
-              <div className="space-y-2">
+
+              {isLoadingStudents && (
+                <div className="flex items-center justify-center p-6 bg-slate-50 border border-slate-100 rounded-lg text-slate-500 text-sm">
+                  <Loader2 className="w-4 h-4 mr-2 animate-spin text-primary" />
+                  학생 명단을 불러오는 중입니다...
+                </div>
+              )}
+
+              {!isLoadingStudents && (
+                <div className="space-y-2">
                 {students.map(student => (
                   <div key={student.id} className="flex items-center gap-2 bg-slate-50 p-2 rounded-md border border-slate-100">
                     <Input 
@@ -288,6 +310,7 @@ export default function SundaySchoolReport() {
                   </div>
                 )}
               </div>
+              )}
             </div>
 
             <div className="space-y-4">

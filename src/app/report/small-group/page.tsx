@@ -8,11 +8,18 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { db } from "@/lib/firebase";
 import { collection, getDocs, addDoc, query, where, orderBy, Timestamp } from "firebase/firestore";
 import { useRouter } from "next/navigation";
+import { Loader2 } from "lucide-react";
 
 type AttendanceRecord = {
   memberId: string;
   status: "present" | "absent" | "";
   notes: string;
+};
+
+type MemberItem = {
+  id: string;
+  name: string;
+  area: string;
 };
 
 export default function SmallGroupReport() {
@@ -21,8 +28,11 @@ export default function SmallGroupReport() {
   
   // 데이터 상태
   const [departments, setDepartments] = useState<{id: string, name: string}[]>([]);
+  const [allDeptMembers, setAllDeptMembers] = useState<MemberItem[]>([]);
   const [areas, setAreas] = useState<string[]>([]);
-  const [members, setMembers] = useState<{id: string, name: string}[]>([]);
+  const [members, setMembers] = useState<MemberItem[]>([]);
+  const [isLoadingDepts, setIsLoadingDepts] = useState(false);
+  const [isLoadingMembers, setIsLoadingMembers] = useState(false);
   
   // 폼 상태
   const [reportDate, setReportDate] = useState("");
@@ -35,79 +45,99 @@ export default function SmallGroupReport() {
   const [ministryReport, setMinistryReport] = useState("");
   const [password, setPassword] = useState("");
 
+  // 1. 교구 목록 불러오기 (단일 쿼리 + 메모리 정렬로 복합 인덱스 의존성 제거)
   useEffect(() => {
     async function fetchDepartments() {
-      const q = query(collection(db, "departments"), where("type", "==", "parish"), orderBy("name"));
-      const snapshot = await getDocs(q);
-      if (!snapshot.empty) {
-        setDepartments(snapshot.docs.map(doc => ({ id: doc.id, name: doc.data().name })));
+      setIsLoadingDepts(true);
+      try {
+        const q = query(collection(db, "departments"), where("type", "==", "parish"));
+        const snapshot = await getDocs(q);
+        if (!snapshot.empty) {
+          const list = snapshot.docs.map(doc => ({ id: doc.id, name: doc.data().name || "" }));
+          list.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+          setDepartments(list);
+        } else {
+          setDepartments([]);
+        }
+      } catch (error: any) {
+        console.error("fetchDepartments error:", error);
+      } finally {
+        setIsLoadingDepts(false);
       }
     }
     fetchDepartments();
   }, []);
 
+  // 2. 교구 선택 시 성도 전체를 1회만 조회하여 메모리에 캐싱 & 구역 자동 추출
   useEffect(() => {
-    async function fetchAreas() {
+    async function fetchDeptMembers() {
       if (!selectedDept) {
+        setAllDeptMembers([]);
         setAreas([]);
+        setMembers([]);
+        setSelectedArea("");
         return;
       }
+      setIsLoadingMembers(true);
       try {
         const q = query(collection(db, "members"), where("department_id", "==", selectedDept));
         const snapshot = await getDocs(q);
         
         if (!snapshot.empty) {
-          const uniqueAreas = Array.from(new Set(snapshot.docs.map(doc => doc.data().area || "알수없음"))).sort();
+          const fetched = snapshot.docs.map(doc => ({
+            id: doc.id,
+            name: (doc.data().name || "").trim(),
+            area: (doc.data().area || "").trim()
+          }));
+          setAllDeptMembers(fetched);
+
+          // 구역 목록 자연정렬 추출 (예: 1구역, 2구역, 10구역 순)
+          const uniqueAreas = Array.from(
+            new Set(fetched.map(doc => doc.area || "알수없음").filter(Boolean))
+          ).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
           setAreas(uniqueAreas);
         } else {
+          setAllDeptMembers([]);
           setAreas([]);
-        }
-      } catch (error: any) {
-        console.error("fetchAreas error:", error);
-        alert("구역을 불러오는 중 에러가 발생했습니다: " + error.message);
-      }
-    }
-    fetchAreas();
-  }, [selectedDept]);
-
-  useEffect(() => {
-    async function fetchMembers() {
-      if (!selectedDept || !selectedArea) {
-        setMembers([]);
-        return;
-      }
-      try {
-        const q = query(
-          collection(db, "members"), 
-          where("department_id", "==", selectedDept), 
-          where("area", "==", selectedArea), 
-          orderBy("name")
-        );
-        const snapshot = await getDocs(q);
-        
-        if (!snapshot.empty) {
-          const fetchedMembers = snapshot.docs.map(doc => ({ id: doc.id, name: doc.data().name }));
-          setMembers(fetchedMembers);
-          // Reset attendances
-          const initAtt: Record<string, AttendanceRecord> = {};
-          fetchedMembers.forEach(m => {
-            initAtt[m.id] = { memberId: m.id, status: "", notes: "" };
-          });
-          setAttendances(initAtt);
-        } else {
           setMembers([]);
         }
       } catch (error: any) {
-        console.error("Firebase Index Error:", error);
-        alert("데이터베이스 색인(Index)이 필요합니다. 브라우저 개발자 도구(F12)의 Console 탭에서 빨간색 에러 메시지 안의 URL을 클릭해 색인을 생성해주세요!\n\n에러 내용: " + error.message);
+        console.error("fetchDeptMembers error:", error);
+        alert("성도 명단을 불러오는 중 오류가 발생했습니다: " + error.message);
+      } finally {
+        setIsLoadingMembers(false);
       }
     }
-    fetchMembers();
-  }, [selectedDept, selectedArea]);
+    fetchDeptMembers();
+  }, [selectedDept]);
+
+  // 3. 구역 선택 시 메모리에서 0초 만에 즉시 필터링 (네트워크 요청 제거 & 인덱스 에러 방지)
+  useEffect(() => {
+    if (!selectedArea || allDeptMembers.length === 0) {
+      setMembers([]);
+      return;
+    }
+
+    const filtered = allDeptMembers
+      .filter(m => (m.area || "알수없음") === selectedArea)
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    setMembers(filtered);
+
+    // 출결 초기화 (기존에 입력한 값이 있으면 유지)
+    setAttendances(prev => {
+      const initAtt: Record<string, AttendanceRecord> = {};
+      filtered.forEach(m => {
+        initAtt[m.id] = prev[m.id] || { memberId: m.id, status: "", notes: "" };
+      });
+      return initAtt;
+    });
+  }, [selectedArea, allDeptMembers]);
 
   const handleDeptChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     setSelectedDept(e.target.value);
     setSelectedArea("");
+    setMembers([]);
   };
 
   const updateAttendance = (memberId: string, field: keyof AttendanceRecord, value: string) => {
@@ -199,7 +229,8 @@ export default function SmallGroupReport() {
                   required
                   value={selectedDept}
                   onChange={handleDeptChange}
-                  placeholder="교구를 선택해주세요"
+                  disabled={isLoadingDepts}
+                  placeholder={isLoadingDepts ? "교구를 불러오는 중..." : "교구를 선택해주세요"}
                   options={departments.map(d => ({ label: d.name, value: d.id }))}
                 />
               </div>
@@ -209,8 +240,16 @@ export default function SmallGroupReport() {
                   required
                   value={selectedArea}
                   onChange={e => setSelectedArea(e.target.value)}
-                  disabled={!selectedDept}
-                  placeholder="구역을 선택해주세요"
+                  disabled={!selectedDept || isLoadingMembers}
+                  placeholder={
+                    isLoadingMembers 
+                      ? "구역 목록 불러오는 중..." 
+                      : !selectedDept 
+                        ? "교구를 먼저 선택해주세요" 
+                        : areas.length === 0 
+                          ? "등록된 구역이 없습니다" 
+                          : "구역을 선택해주세요"
+                  }
                   options={areas.map(a => {
                     const areaStr = String(a);
                     return { label: areaStr.includes('구역') ? areaStr : `${areaStr} 구역`, value: areaStr };
@@ -219,10 +258,18 @@ export default function SmallGroupReport() {
               </div>
             </div>
 
+            {/* 교구 성도 로딩 중 스피너 */}
+            {isLoadingMembers && (
+              <div className="flex items-center justify-center p-6 bg-slate-50 border border-slate-100 rounded-lg text-slate-500 text-sm">
+                <Loader2 className="w-4 h-4 mr-2 animate-spin text-primary" />
+                교구 성도 및 구역 데이터를 불러오는 중입니다...
+              </div>
+            )}
+
             {/* 중단: 모임 인원 (자동 계산으로 변경되어 입력란 삭제) */}
 
             {/* 명단 출결 리스트 */}
-            {selectedArea && (
+            {selectedArea && !isLoadingMembers && (
               <div className="space-y-4">
                 <h3 className="text-lg font-semibold border-b pb-2">성도 출결 및 유고사항</h3>
                 {members.length === 0 ? (
