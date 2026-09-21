@@ -53,6 +53,7 @@ export default function AdminPage() {
   const [editMemberGrade, setEditMemberGrade] = useState("");
   const [editMemberClassGroup, setEditMemberClassGroup] = useState("");
   const [editMemberDeptId, setEditMemberDeptId] = useState("");
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -61,6 +62,7 @@ export default function AdminPage() {
   }, [isAuthenticated]);
 
   async function fetchData() {
+    setErrorMessage(null);
     try {
       const deptQuery = query(collection(db, "departments"), orderBy("name"));
       const memQuery = query(collection(db, "members"), orderBy("name"));
@@ -84,8 +86,13 @@ export default function AdminPage() {
         setAdminPassSetting("1234");
         setViewerPassSetting("1234");
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error("Fetch data error:", error);
+      if (error?.code === "permission-denied") {
+        setErrorMessage("Firebase Firestore 보안 규칙 만료 또는 권한 부족으로 데이터를 불러올 수 없습니다(permission-denied). Firebase 콘솔의 Firestore 보안 규칙을 업데이트해주세요.");
+      } else {
+        setErrorMessage("데이터를 불러오는 중 오류가 발생했습니다: " + (error?.message || error));
+      }
     }
   }
 
@@ -329,6 +336,13 @@ export default function AdminPage() {
           <p className="text-slate-500">기초 데이터(부서, 교구, 성도 명단)를 실시간으로 관리합니다.</p>
         </div>
       </div>
+
+      {errorMessage && (
+        <div className="p-4 bg-red-50 border border-red-200 rounded-md text-red-700 text-sm">
+          <p className="font-semibold mb-1">⚠️ 데이터베이스 접근 권한 오류</p>
+          <p>{errorMessage}</p>
+        </div>
+      )}
 
       <div className="grid gap-6 md:grid-cols-2">
         {/* 부서 관리 */}

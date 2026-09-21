@@ -33,6 +33,7 @@ export default function SmallGroupReport() {
   const [members, setMembers] = useState<MemberItem[]>([]);
   const [isLoadingDepts, setIsLoadingDepts] = useState(false);
   const [isLoadingMembers, setIsLoadingMembers] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   
   // 폼 상태
   const [reportDate, setReportDate] = useState("");
@@ -49,6 +50,7 @@ export default function SmallGroupReport() {
   useEffect(() => {
     async function fetchDepartments() {
       setIsLoadingDepts(true);
+      setErrorMessage(null);
       try {
         const q = query(collection(db, "departments"), where("type", "==", "parish"));
         const snapshot = await getDocs(q);
@@ -61,6 +63,11 @@ export default function SmallGroupReport() {
         }
       } catch (error: any) {
         console.error("fetchDepartments error:", error);
+        if (error?.code === "permission-denied") {
+          setErrorMessage("Firebase Firestore 보안 규칙 만료로 접근이 차단되었습니다(permission-denied). Firebase 콘솔에서 규칙을 수정해주세요.");
+        } else {
+          setErrorMessage("교구 목록을 불러오는 중 오류가 발생했습니다: " + (error?.message || error));
+        }
       } finally {
         setIsLoadingDepts(false);
       }
@@ -210,6 +217,13 @@ export default function SmallGroupReport() {
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-8">
+            {errorMessage && (
+              <div className="p-4 bg-red-50 border border-red-200 rounded-md text-red-700 text-sm">
+                <p className="font-semibold mb-1">⚠️ 데이터베이스 접근 권한 오류</p>
+                <p>{errorMessage}</p>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <label className="text-sm font-medium">일시</label>
