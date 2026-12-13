@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Users, UsersRound, CheckCircle, Clock } from "lucide-react";
 import { db } from "@/lib/firebase";
 import { collection, query, where, orderBy, getDocs, Timestamp } from "firebase/firestore";
+import { formatDeptAndGroup } from "@/lib/utils";
 
 export default function Home() {
   const [recentSubmissions, setRecentSubmissions] = useState<{id: string, name: string, type: string, time: string}[]>([]);
@@ -58,7 +59,7 @@ export default function Home() {
           const data = doc.data();
           return {
             id: doc.id,
-            name: `${data.department_name || '알 수 없음'} ${data.area || ''}구역 (소그룹)`.trim(),
+            name: `${formatDeptAndGroup(data.department_name, data.area, " ")} (소그룹)`.trim(),
             type: 'small-group',
             time: data.created_at?.toDate().toISOString() || new Date().toISOString()
           };

@@ -8,6 +8,7 @@ import { Select } from "@/components/ui/Select";
 import { Settings, Users, FolderTree, Plus, Trash2, Edit2 } from "lucide-react";
 import { db } from "@/lib/firebase";
 import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, orderBy, query, getDoc, setDoc } from "firebase/firestore";
+import { isYoungAdultDept, extractMemberGroup, formatGroupLabel } from "@/lib/utils";
 
 type Department = {
   id: string;
@@ -432,15 +433,15 @@ export default function AdminPage() {
                 {departments.find(d => d.id === newMemberDeptId)?.type === 'sunday_school' ? (
                   <>
                     <Input 
-                      className="w-16"
-                      placeholder="학년" 
+                      className="w-20"
+                      placeholder={isYoungAdultDept(departments.find(d => d.id === newMemberDeptId)?.name) ? "구분(셀)" : "학년"} 
                       required
                       value={newMemberGrade}
                       onChange={e => setNewMemberGrade(e.target.value)}
                     />
                     <Input 
-                      className="w-16"
-                      placeholder="반" 
+                      className="w-24"
+                      placeholder={isYoungAdultDept(departments.find(d => d.id === newMemberDeptId)?.name) ? "소그룹명" : "반"} 
                       required
                       value={newMemberClassGroup}
                       onChange={e => setNewMemberClassGroup(e.target.value)}
@@ -514,14 +515,14 @@ export default function AdminPage() {
                         {departments.find(d => d.id === editMemberDeptId)?.type === 'sunday_school' ? (
                           <>
                             <Input 
-                              className="w-16"
-                              placeholder="학년" 
+                              className="w-20"
+                              placeholder={isYoungAdultDept(departments.find(d => d.id === editMemberDeptId)?.name) ? "구분(셀)" : "학년"} 
                               value={editMemberGrade}
                               onChange={e => setEditMemberGrade(e.target.value)}
                             />
                             <Input 
-                              className="w-16"
-                              placeholder="반" 
+                              className="w-24"
+                              placeholder={isYoungAdultDept(departments.find(d => d.id === editMemberDeptId)?.name) ? "소그룹명" : "반"} 
                               value={editMemberClassGroup}
                               onChange={e => setEditMemberClassGroup(e.target.value)}
                             />
@@ -554,8 +555,13 @@ export default function AdminPage() {
                           {(() => {
                             const dept = departments.find(d => d.id === member.department_id);
                             if (!dept) return '알수없음';
-                            if (dept.type === 'sunday_school') return `${dept.name} / ${member.grade}학년 ${member.classGroup}반`;
-                            return `${dept.name} / ${member.area}구역`;
+                            if (dept.type === 'sunday_school') {
+                              if (isYoungAdultDept(dept.name)) {
+                                return `${dept.name} / ${extractMemberGroup(member)}`;
+                              }
+                              return `${dept.name} / ${member.grade}학년 ${member.classGroup}반`;
+                            }
+                            return `${dept.name} / ${formatGroupLabel(member.area, dept.name)}`;
                           })()}
                         </div>
                       </div>

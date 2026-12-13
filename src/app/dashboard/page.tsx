@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { db } from "@/lib/firebase";
 import { collection, query, orderBy, getDocs, limit, where, getDoc, doc } from "firebase/firestore";
+import { formatDeptAndGroup } from "@/lib/utils";
 
 type SundaySchoolReport = {
   id: string;
@@ -32,7 +33,8 @@ type SmallGroupReport = {
   author: string;
   area: string;
   department_name: string;
-  meeting_count: number;
+  meeting_count?: number;
+  meeting_attendees?: number;
   ministry_report: string;
 };
 
@@ -279,11 +281,11 @@ export default function DashboardPage() {
               {sgReports.map(report => (
                 <div key={report.id} className="p-4 border border-orange-100 bg-orange-50/30 rounded-md">
                   <div className="flex items-center justify-between mb-2">
-                    <div className="font-semibold text-orange-700">{report.department_name} - {report.area}구역 (소그룹)</div>
+                    <div className="font-semibold text-orange-700">{formatDeptAndGroup(report.department_name, report.area)} (소그룹)</div>
                     <div className="text-sm text-slate-500">{report.report_date} / 작성: {report.author}</div>
                   </div>
                   <div className="text-sm text-slate-700 mb-2">
-                    모임 인원 {report.meeting_count}명
+                    모임 인원 {report.meeting_attendees ?? report.meeting_count ?? 0}명
                   </div>
                   <div className="text-xs text-slate-600 bg-white p-2 rounded border border-slate-100 whitespace-pre-wrap">
                     {report.ministry_report}

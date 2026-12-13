@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/Input";
 import { db } from "@/lib/firebase";
 import { collection, query, orderBy, getDocs, where, getDoc, doc } from "firebase/firestore";
 import { ArrowLeft, User, Calendar, MessageSquare, Plus, FileText, CheckCircle, XCircle } from "lucide-react";
+import { formatDeptAndGroup } from "@/lib/utils";
 
 type SundaySchoolReport = {
   id: string;
@@ -450,7 +451,7 @@ export default function ReportsPage() {
             <Card key={report.id} className="overflow-hidden border-amber-100">
               <CardHeader className="bg-amber-50/50 pb-4 border-b border-amber-100">
                 <div className="flex items-center justify-between">
-                  <CardTitle className="text-lg text-amber-800">{report.department_name} - {report.area}구역</CardTitle>
+                  <CardTitle className="text-lg text-amber-800">{formatDeptAndGroup(report.department_name, report.area)}</CardTitle>
                   <span className="text-sm text-slate-500 font-medium">{report.report_date}</span>
                 </div>
                 <div className="text-sm text-slate-600 mt-1">작성자: {report.author}</div>

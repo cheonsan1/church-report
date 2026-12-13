@@ -6,9 +6,10 @@ import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { db } from "@/lib/firebase";
-import { collection, getDocs, addDoc, query, where, orderBy, Timestamp } from "firebase/firestore";
+import { collection, getDocs, addDoc, query, where, Timestamp } from "firebase/firestore";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
+import { isSmallGroupTargetDept, isYoungAdultDept, extractMemberGroup, formatGroupLabel } from "@/lib/utils";
 
 type AttendanceRecord = {
   memberId: string;
@@ -46,16 +47,22 @@ export default function SmallGroupReport() {
   const [ministryReport, setMinistryReport] = useState("");
   const [password, setPassword] = useState("");
 
-  // 1. 교구 목록 불러오기 (단일 쿼리 + 메모리 정렬로 복합 인덱스 의존성 제거)
+  // 1. 교구 및 소그룹 대상 부서(청년부, 3040, 신혼부부 포함) 목록 불러오기
   useEffect(() => {
     async function fetchDepartments() {
       setIsLoadingDepts(true);
       setErrorMessage(null);
       try {
-        const q = query(collection(db, "departments"), where("type", "==", "parish"));
-        const snapshot = await getDocs(q);
+        const snapshot = await getDocs(collection(db, "departments"));
         if (!snapshot.empty) {
-          const list = snapshot.docs.map(doc => ({ id: doc.id, name: doc.data().name || "" }));
+          const list = snapshot.docs
+            .map(doc => ({
+              id: doc.id,
+              name: doc.data().name || "",
+              type: doc.data().type || ""
+            }))
+            .filter(dept => isSmallGroupTargetDept(dept))
+            .map(({ id, name }) => ({ id, name }));
           list.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
           setDepartments(list);
         } else {
@@ -66,7 +73,7 @@ export default function SmallGroupReport() {
         if (error?.code === "permission-denied") {
           setErrorMessage("Firebase Firestore 보안 규칙 만료로 접근이 차단되었습니다(permission-denied). Firebase 콘솔에서 규칙을 수정해주세요.");
         } else {
-          setErrorMessage("교구 목록을 불러오는 중 오류가 발생했습니다: " + (error?.message || error));
+          setErrorMessage("교구 및 부서 목록을 불러오는 중 오류가 발생했습니다: " + (error?.message || error));
         }
       } finally {
         setIsLoadingDepts(false);
@@ -75,7 +82,7 @@ export default function SmallGroupReport() {
     fetchDepartments();
   }, []);
 
-  // 2. 교구 선택 시 성도 전체를 1회만 조회하여 메모리에 캐싱 & 구역 자동 추출
+  // 2. 교구/부서 선택 시 성도 전체를 1회만 조회하여 메모리에 캐싱 & 구역/소그룹 자동 추출
   useEffect(() => {
     async function fetchDeptMembers() {
       if (!selectedDept) {
@@ -87,25 +94,36 @@ export default function SmallGroupReport() {
       }
       setIsLoadingMembers(true);
       try {
+        const selectedDeptObj = departments.find(d => d.id === selectedDept);
+        const selectedDeptName = selectedDeptObj?.name || "";
         const q = query(collection(db, "members"), where("department_id", "==", selectedDept));
         const snapshot = await getDocs(q);
         
         if (!snapshot.empty) {
-          const fetched = snapshot.docs.map(doc => ({
-            id: doc.id,
-            name: (doc.data().name || "").trim(),
-            area: (doc.data().area || "").trim()
-          }));
+          const fetched = snapshot.docs.map(doc => {
+            const data = doc.data();
+            const groupName = extractMemberGroup(data);
+            return {
+              id: doc.id,
+              name: (data.name || "").trim(),
+              area: groupName === "알수없음" && selectedDeptName ? selectedDeptName : groupName
+            };
+          });
           setAllDeptMembers(fetched);
 
-          // 구역 목록 자연정렬 추출 (예: 1구역, 2구역, 10구역 순)
+          // 구역/소그룹 목록 자연정렬 추출 (예: 1구역, 2구역, 10구역, 효빈셀 등)
           const uniqueAreas = Array.from(
             new Set(fetched.map(doc => doc.area || "알수없음").filter(Boolean))
           ).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
           setAreas(uniqueAreas);
         } else {
           setAllDeptMembers([]);
-          setAreas([]);
+          // 청년/3040/신혼부부 등 부서 단위로 아직 세부 구역 명단이 없을 경우 부서 자체를 선택 가능하도록 제공
+          if (selectedDeptName && isYoungAdultDept(selectedDeptName)) {
+            setAreas([selectedDeptName]);
+          } else {
+            setAreas([]);
+          }
           setMembers([]);
         }
       } catch (error: any) {
@@ -116,7 +134,7 @@ export default function SmallGroupReport() {
       }
     }
     fetchDeptMembers();
-  }, [selectedDept]);
+  }, [selectedDept, departments]);
 
   // 3. 구역 선택 시 메모리에서 0초 만에 즉시 필터링 (네트워크 요청 제거 & 인덱스 에러 방지)
   useEffect(() => {
@@ -160,7 +178,7 @@ export default function SmallGroupReport() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedDept || !selectedArea) {
-      alert("교구와 구역을 선택해주세요.");
+      alert("교구 및 부서와 구역 및 부서를 선택해주세요.");
       return;
     }
     
@@ -235,21 +253,21 @@ export default function SmallGroupReport() {
               </div>
             </div>
 
-            {/* 상단: 교구/구역 선택 */}
+            {/* 상단: 교구 및 부서 / 구역 및 부서 선택 */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-2">
-                <label className="text-sm font-medium">교구 선택</label>
+                <label className="text-sm font-medium">교구 및 부서</label>
                 <Select 
                   required
                   value={selectedDept}
                   onChange={handleDeptChange}
                   disabled={isLoadingDepts}
-                  placeholder={isLoadingDepts ? "교구를 불러오는 중..." : "교구를 선택해주세요"}
+                  placeholder={isLoadingDepts ? "교구 및 부서를 불러오는 중..." : "교구 및 부서를 선택해주세요"}
                   options={departments.map(d => ({ label: d.name, value: d.id }))}
                 />
               </div>
               <div className="space-y-2">
-                <label className="text-sm font-medium">구역 선택</label>
+                <label className="text-sm font-medium">구역 및 부서 선택</label>
                 <Select 
                   required
                   value={selectedArea}
@@ -257,26 +275,31 @@ export default function SmallGroupReport() {
                   disabled={!selectedDept || isLoadingMembers}
                   placeholder={
                     isLoadingMembers 
-                      ? "구역 목록 불러오는 중..." 
+                      ? "목록 불러오는 중..." 
                       : !selectedDept 
-                        ? "교구를 먼저 선택해주세요" 
+                        ? "교구 및 부서를 먼저 선택해주세요" 
                         : areas.length === 0 
-                          ? "등록된 구역이 없습니다" 
-                          : "구역을 선택해주세요"
+                          ? "등록된 구역 및 부서가 없습니다" 
+                          : "구역 및 부서를 선택해주세요"
                   }
                   options={areas.map(a => {
                     const areaStr = String(a);
-                    return { label: areaStr.includes('구역') ? areaStr : `${areaStr} 구역`, value: areaStr };
+                    const deptName = departments.find(d => d.id === selectedDept)?.name || "";
+                    const formatted = formatGroupLabel(areaStr, deptName);
+                    return {
+                      label: formatted.endsWith("구역") && !areaStr.includes("구역") ? `${areaStr} 구역` : formatted,
+                      value: areaStr
+                    };
                   })}
                 />
               </div>
             </div>
 
-            {/* 교구 성도 로딩 중 스피너 */}
+            {/* 성도 로딩 중 스피너 */}
             {isLoadingMembers && (
               <div className="flex items-center justify-center p-6 bg-slate-50 border border-slate-100 rounded-lg text-slate-500 text-sm">
                 <Loader2 className="w-4 h-4 mr-2 animate-spin text-primary" />
-                교구 성도 및 구역 데이터를 불러오는 중입니다...
+                성도 및 구역/부서 데이터를 불러오는 중입니다...
               </div>
             )}
 
