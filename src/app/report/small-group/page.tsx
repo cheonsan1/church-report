@@ -244,6 +244,9 @@ export default function SmallGroupReport() {
   const absentCount = members.filter((m) => attendances[m.id]?.status === "absent").length;
   const pendingCount = members.length - presentCount - absentCount;
   const selectedDeptName = departments.find((d) => d.id === selectedDept)?.name || "";
+  const showAttendanceStep = Boolean(selectedArea) && !isLoadingMembers;
+  const reportStep = showAttendanceStep ? "03" : "02";
+  const passwordStep = showAttendanceStep ? "04" : "03";
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -404,7 +407,7 @@ export default function SmallGroupReport() {
 
         <SectionCard
           icon={NotebookPen}
-          step="03"
+          step={reportStep}
           title="보고 사항"
           description="모임 나눔과 심방 요청, 기도제목을 적어 주세요."
         >
@@ -418,7 +421,7 @@ export default function SmallGroupReport() {
 
         <SectionCard
           icon={Lock}
-          step="04"
+          step={passwordStep}
           title="비밀번호"
           description="제출한 보고서를 나중에 확인·정리할 때 쓰는 비밀번호입니다."
         >

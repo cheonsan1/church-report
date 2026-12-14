@@ -248,6 +248,9 @@ export default function ParishReport() {
   const presentCount = members.filter((m) => attendances[m.id]?.status === "present").length;
   const absentCount = members.filter((m) => attendances[m.id]?.status === "absent").length;
   const pendingCount = members.length - presentCount - absentCount;
+  const showAttendanceStep = Boolean(selectedArea) && !isLoadingMembers;
+  const scheduleStep = showAttendanceStep ? "03" : "02";
+  const passwordStep = showAttendanceStep ? "04" : "03";
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -404,7 +407,7 @@ export default function ParishReport() {
 
         <SectionCard
           icon={Clock}
-          step="03"
+          step={scheduleStep}
           title="주중 심방 일정"
           description="이번 주에 심방할 대상과 내용을 적어 주세요."
           action={
@@ -464,7 +467,7 @@ export default function ParishReport() {
 
         <SectionCard
           icon={Lock}
-          step="04"
+          step={passwordStep}
           title="비밀번호"
           description="제출한 보고서를 나중에 확인·정리할 때 쓰는 비밀번호입니다."
         >
