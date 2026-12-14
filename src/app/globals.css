@@ -1,23 +1,221 @@
 @import "tailwindcss";
 
-:root {
-  --background: #f8fafc; /* slate-50 */
-  --foreground: #0f172a; /* slate-900 */
+@theme {
+  /* Canvas & surfaces */
+  --color-canvas: #f5f6fa;
+  --color-canvas-warm: #faf9f6;
+  --color-surface: #ffffff;
+
+  /* Hairlines */
+  --color-line: #e5e8f0;
+  --color-line-soft: #eef0f6;
+  --color-line-strong: #d5dae6;
+
+  /* Ink */
+  --color-ink: #101828;
+  --color-ink-soft: #344054;
+  --color-muted: #667085;
+  --color-faint: #98a2b3;
+
+  /* Brand — deep church navy */
+  --color-brand-50: #f2f6fc;
+  --color-brand-100: #e3ebf7;
+  --color-brand-200: #c8d8ee;
+  --color-brand-300: #9db8d9;
+  --color-brand-400: #6d93c1;
+  --color-brand-500: #45729f;
+  --color-brand-600: #2f5880;
+  --color-brand-700: #244668;
+  --color-brand-800: #1e3a5f;
+  --color-brand-900: #172c48;
+  --color-brand-950: #10203a;
+
+  /* Accent — church crimson (from the 천산중앙교회 symbol) */
+  --color-accent-50: #fef1f5;
+  --color-accent-100: #fde2ea;
+  --color-accent-200: #fbc6d6;
+  --color-accent-300: #f79bb5;
+  --color-accent-400: #f35d8a;
+  --color-accent-500: #ec215b;
+  --color-accent-600: #d3134c;
+  --color-accent-700: #b00f40;
+
+  /* Support */
+  --color-success-50: #ecfdf3;
+  --color-success-100: #d1fadf;
+  --color-success-600: #059669;
+  --color-success-700: #047857;
+  --color-warn-50: #fffaeb;
+  --color-warn-100: #fef0c7;
+  --color-warn-600: #b54708;
+  --color-warn-700: #93370d;
+  --color-sage-50: #eef6f1;
+  --color-sage-100: #d9ebe1;
+  --color-sage-600: #2f7157;
+  --color-sage-700: #245a46;
+
+  /* Elevation */
+  --shadow-xs: 0 1px 2px rgba(16, 24, 40, 0.05);
+  --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.04), 0 10px 24px -18px rgba(16, 24, 40, 0.22);
+  --shadow-lift: 0 2px 4px rgba(16, 24, 40, 0.04), 0 22px 40px -24px rgba(16, 39, 63, 0.32);
+  --shadow-bar: 0 -10px 28px -22px rgba(16, 24, 40, 0.35);
+
+  /* Type */
+  --font-sans: var(--font-pretendard), -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
+    "Malgun Gothic", "Noto Sans KR", "Segoe UI", system-ui, sans-serif;
+
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-primary: #2563eb; /* blue-600 */
-  --color-primary-hover: #1d4ed8; /* blue-700 */
-  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
+@layer base {
+  * {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-feature-settings: "ss01" on;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    letter-spacing: -0.022em;
+    text-wrap: balance;
+  }
+
+  ::selection {
+    background-color: var(--color-brand-800);
+    color: #fff;
+  }
+
+  /* Native controls follow the type system */
+  input,
+  select,
+  textarea,
+  button {
+    font: inherit;
+    color: inherit;
+  }
+
+  input[type="date"] {
+    min-height: 2.75rem;
+  }
+
+  input[type="date"]::-webkit-calendar-picker-indicator {
+    cursor: pointer;
+    opacity: 0.5;
+    transition: opacity 0.15s ease;
+  }
+
+  input[type="date"]::-webkit-calendar-picker-indicator:hover {
+    opacity: 0.9;
+  }
+
+  input[type="number"]::-webkit-outer-spin-button,
+  input[type="number"]::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+
+  :focus-visible {
+    outline: none;
+  }
 }
 
-body {
-  background-color: var(--background);
-  color: var(--foreground);
-  font-family: var(--font-sans);
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+@layer components {
+  /* Page-wide soft top light, keeps the canvas from feeling flat */
+  .canvas-glow {
+    background-image:
+      radial-gradient(60rem 24rem at 50% -12rem, rgba(30, 58, 95, 0.07), transparent 70%),
+      radial-gradient(36rem 18rem at 92% -6rem, rgba(236, 33, 91, 0.05), transparent 72%);
+  }
+
+  .hero-surface {
+    background-image:
+      radial-gradient(28rem 20rem at 88% -10%, rgba(236, 33, 91, 0.35), transparent 70%),
+      radial-gradient(34rem 24rem at 8% 120%, rgba(93, 132, 182, 0.4), transparent 72%),
+      linear-gradient(135deg, #172c48 0%, #1e3a5f 46%, #2a4d78 100%);
+  }
+
+  .hero-grid-lines {
+    background-image:
+      linear-gradient(to right, rgba(255, 255, 255, 0.055) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255, 255, 255, 0.055) 1px, transparent 1px);
+    background-size: 2.75rem 2.75rem;
+    mask-image: radial-gradient(120% 100% at 100% 0%, #000 10%, transparent 72%);
+  }
+
+  .scroll-soft {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line-strong) transparent;
+  }
+
+  .scroll-soft::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  .scroll-soft::-webkit-scrollbar-thumb {
+    background-color: var(--color-line-strong);
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+
+  .scroll-soft::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@layer utilities {
+  .animate-rise {
+    animation: rise-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .text-balance {
+    text-wrap: balance;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .animate-rise {
+    animation: none;
+  }
 }

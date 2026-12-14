@@ -1,13 +1,26 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
-import { Button } from "@/components/ui/Button";
-import { Input } from "@/components/ui/Input";
+import { useMemo, useState } from "react";
+import {
+  Calendar,
+  ChartColumn,
+  Check,
+  FileText,
+  MessageSquare,
+  Search,
+  UserRound,
+  Users,
+  X,
+} from "lucide-react";
+import { collection, doc, getDoc, getDocs, orderBy, query, where } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { collection, query, orderBy, getDocs, where, getDoc, doc } from "firebase/firestore";
-import { ArrowLeft, User, Calendar, MessageSquare, Plus, FileText, CheckCircle, XCircle } from "lucide-react";
-import { formatDeptAndGroup } from "@/lib/utils";
+import { cn, formatDeptAndGroup } from "@/lib/utils";
+import { REPORT_META, type ReportType } from "@/lib/reportMeta";
+import { Badge } from "@/components/ui/Badge";
+import { Card } from "@/components/ui/Card";
+import { Input } from "@/components/ui/Input";
+import { LoginGate } from "@/components/layout/LoginGate";
+import { PageHeader } from "@/components/layout/PageHeader";
 
 type SundaySchoolReport = {
   id: string;
@@ -72,46 +85,177 @@ type ParishReport = {
   }[];
 };
 
+function DetailBlock({
+  icon: Icon,
+  title,
+  children,
+  className,
+}: {
+  icon: typeof Users;
+  title: string;
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <section className={cn("min-w-0", className)}>
+      <h3 className="mb-2 flex items-center gap-1.5 text-[12.5px] font-bold tracking-tight text-ink-soft">
+        <Icon className="h-4 w-4 text-brand-500" strokeWidth={2.1} />
+        {title}
+      </h3>
+      {children}
+    </section>
+  );
+}
+
+function InfoRows({ rows }: { rows: { label: string; value: string | number; strong?: boolean }[] }) {
+  return (
+    <dl className="divide-y divide-line-soft rounded-xl border border-line-soft bg-canvas/40 px-3.5">
+      {rows.map((row) => (
+        <div
+          key={row.label}
+          className={cn(
+            "flex items-center justify-between gap-3 py-2",
+            row.strong && "font-bold text-ink"
+          )}
+        >
+          <dt className={cn("text-[12.5px]", row.strong ? "text-ink" : "text-muted")}>{row.label}</dt>
+          <dd className={cn("tabular text-[13px]", row.strong ? "text-ink" : "text-ink-soft")}>{row.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function AttendanceLine({ name, status, notes }: { name: string; status: string; notes?: string }) {
+  const present = status === "present";
+  return (
+    <div className="flex items-start gap-2 py-2">
+      <span
+        className={cn(
+          "mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full",
+          present ? "bg-success-50 text-success-600" : "bg-red-50 text-red-500"
+        )}
+      >
+        {present ? <Check className="h-3 w-3" strokeWidth={3} /> : <X className="h-3 w-3" strokeWidth={3} />}
+      </span>
+      <p className="min-w-0 text-[12.5px] leading-relaxed text-ink-soft">
+        <span className="font-semibold text-ink">{name || "이름 없음"}</span>
+        {notes ? <span className="ml-1 text-muted">({notes})</span> : null}
+      </p>
+    </div>
+  );
+}
+
+function ScheduleRows({
+  items,
+}: {
+  items: { day_of_week: string; target: string; description: string }[];
+}) {
+  if (items.length === 0) {
+    return (
+      <div className="rounded-xl border border-dashed border-line-strong/70 px-3.5 py-5 text-center text-xs text-muted">
+        계획된 심방 일정이 없습니다.
+      </div>
+    );
+  }
+  return (
+    <ul className="space-y-2">
+      {items.map((schedule, idx) => (
+        <li key={idx} className="flex items-start gap-2.5 rounded-xl border border-line-soft bg-canvas/40 p-2.5">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-[11.5px] font-bold text-brand-700 ring-1 ring-inset ring-line">
+            {schedule.day_of_week}
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-[12.5px] font-semibold text-ink">{schedule.target}</p>
+            {schedule.description && (
+              <p className="mt-0.5 text-2xs leading-relaxed text-muted">{schedule.description}</p>
+            )}
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function ReportCardHeader({
+  type,
+  title,
+  date,
+  author,
+}: {
+  type: ReportType;
+  title: string;
+  date: string;
+  author: string;
+}) {
+  const meta = REPORT_META[type];
+  const Icon = meta.icon;
+  return (
+    <header className="flex flex-wrap items-start justify-between gap-3 border-b border-line-soft bg-canvas/40 px-4 py-3.5 sm:px-6">
+      <div className="flex min-w-0 items-start gap-2.5">
+        <span
+          className={cn(
+            "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset",
+            type === "sunday-school"
+              ? "bg-brand-50 text-brand-700 ring-brand-100"
+              : type === "parish"
+                ? "bg-sage-50 text-sage-600 ring-sage-100"
+                : "bg-warn-50 text-warn-600 ring-warn-100"
+          )}
+        >
+          <Icon className="h-[17px] w-[17px]" strokeWidth={2.1} />
+        </span>
+        <div className="min-w-0">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <h2 className="truncate text-[14.5px] font-bold tracking-tight text-ink">{title}</h2>
+            <Badge tone={meta.badge}>{meta.label}</Badge>
+          </div>
+          <p className="mt-0.5 text-2xs text-faint">
+            {date} · 작성 {author}
+          </p>
+        </div>
+      </div>
+    </header>
+  );
+}
+
 export default function ReportsPage() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [password, setPassword] = useState("");
   const [isCheckingLogin, setIsCheckingLogin] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<"sunday" | "parish" | "small-group">("sunday");
+  const [activeTab, setActiveTab] = useState<ReportType>("sunday-school");
+  const [searchText, setSearchText] = useState("");
   const [ssReports, setSsReports] = useState<SundaySchoolReport[]>([]);
   const [parishReports, setParishReports] = useState<ParishReport[]>([]);
   const [sgReports, setSgReports] = useState<SmallGroupReport[]>([]);
   const [isLoading, setIsLoading] = useState(false);
 
-  useEffect(() => {
-    if (isAuthenticated) {
-      fetchData();
-    }
-  }, [isAuthenticated]);
-
   async function fetchData() {
     setIsLoading(true);
-    
+
     try {
       // 주일학교
       const ssQuery = query(collection(db, "sunday_school_reports"), orderBy("created_at", "desc"));
       const ssSnapshot = await getDocs(ssQuery);
       if (!ssSnapshot.empty) {
-        const ssData = await Promise.all(ssSnapshot.docs.map(async docSnapshot => {
-          const d = docSnapshot.data();
-          const reportId = docSnapshot.id;
+        const ssData = await Promise.all(
+          ssSnapshot.docs.map(async (docSnapshot) => {
+            const d = docSnapshot.data();
+            const reportId = docSnapshot.id;
 
-          const schQuery = query(collection(db, "visitation_schedules"), where("report_id", "==", reportId));
-          const schSnapshot = await getDocs(schQuery);
-          const schedules = schSnapshot.docs.map(s => s.data());
+            const schQuery = query(collection(db, "visitation_schedules"), where("report_id", "==", reportId));
+            const schSnapshot = await getDocs(schQuery);
+            const schedules = schSnapshot.docs.map((s) => s.data());
 
-          return { 
-            id: reportId, 
-            ...d, 
-            created_at: d.created_at?.toDate().toISOString(),
-            visitation_schedules: schedules
-          } as unknown as SundaySchoolReport;
-        }));
+            return {
+              id: reportId,
+              ...d,
+              created_at: d.created_at?.toDate().toISOString(),
+              visitation_schedules: schedules,
+            } as unknown as SundaySchoolReport;
+          })
+        );
         setSsReports(ssData);
       }
 
@@ -119,21 +263,26 @@ export default function ReportsPage() {
       const sgQuery = query(collection(db, "small_group_reports"), orderBy("created_at", "desc"));
       const sgSnapshot = await getDocs(sgQuery);
       if (!sgSnapshot.empty) {
-        const sgData = await Promise.all(sgSnapshot.docs.map(async docSnapshot => {
-          const d = docSnapshot.data();
-          const reportId = docSnapshot.id;
+        const sgData = await Promise.all(
+          sgSnapshot.docs.map(async (docSnapshot) => {
+            const d = docSnapshot.data();
+            const reportId = docSnapshot.id;
 
-          const attQuery = query(collection(db, "small_group_attendance_records"), where("report_id", "==", reportId));
-          const attSnapshot = await getDocs(attQuery);
-          const attendances = attSnapshot.docs.map(a => a.data());
+            const attQuery = query(
+              collection(db, "small_group_attendance_records"),
+              where("report_id", "==", reportId)
+            );
+            const attSnapshot = await getDocs(attQuery);
+            const attendances = attSnapshot.docs.map((a) => a.data());
 
-          return { 
-            id: reportId, 
-            ...d, 
-            created_at: d.created_at?.toDate().toISOString(),
-            attendance_records: attendances,
-          } as unknown as SmallGroupReport;
-        }));
+            return {
+              id: reportId,
+              ...d,
+              created_at: d.created_at?.toDate().toISOString(),
+              attendance_records: attendances,
+            } as unknown as SmallGroupReport;
+          })
+        );
         setSgReports(sgData);
       }
 
@@ -141,28 +290,30 @@ export default function ReportsPage() {
       const parishQuery = query(collection(db, "parish_reports"), orderBy("created_at", "desc"));
       const parishSnapshot = await getDocs(parishQuery);
       if (!parishSnapshot.empty) {
-        const parishData = await Promise.all(parishSnapshot.docs.map(async docSnapshot => {
-          const d = docSnapshot.data();
-          const reportId = docSnapshot.id;
+        const parishData = await Promise.all(
+          parishSnapshot.docs.map(async (docSnapshot) => {
+            const d = docSnapshot.data();
+            const reportId = docSnapshot.id;
 
-          // Fetch attendance
-          const attQuery = query(collection(db, "attendance_records"), where("report_id", "==", reportId));
-          const attSnapshot = await getDocs(attQuery);
-          const attendances = attSnapshot.docs.map(a => a.data());
+            // Fetch attendance
+            const attQuery = query(collection(db, "attendance_records"), where("report_id", "==", reportId));
+            const attSnapshot = await getDocs(attQuery);
+            const attendances = attSnapshot.docs.map((a) => a.data());
 
-          // Fetch schedules
-          const schQuery = query(collection(db, "visitation_schedules"), where("report_id", "==", reportId));
-          const schSnapshot = await getDocs(schQuery);
-          const schedules = schSnapshot.docs.map(s => s.data());
+            // Fetch schedules
+            const schQuery = query(collection(db, "visitation_schedules"), where("report_id", "==", reportId));
+            const schSnapshot = await getDocs(schQuery);
+            const schedules = schSnapshot.docs.map((s) => s.data());
 
-          return { 
-            id: reportId, 
-            ...d, 
-            created_at: d.created_at?.toDate().toISOString(),
-            attendance_records: attendances,
-            visitation_schedules: schedules
-          } as unknown as ParishReport;
-        }));
+            return {
+              id: reportId,
+              ...d,
+              created_at: d.created_at?.toDate().toISOString(),
+              attendance_records: attendances,
+              visitation_schedules: schedules,
+            } as unknown as ParishReport;
+          })
+        );
         setParishReports(parishData);
       }
     } catch (error) {
@@ -189,350 +340,301 @@ export default function ReportsPage() {
     setIsCheckingLogin(false);
     if (password === realViewerPass) {
       setIsAuthenticated(true);
+      void fetchData();
     } else {
       alert("비밀번호가 틀렸습니다.");
     }
   };
 
+  const keyword = searchText.trim().toLowerCase();
+  const matches = (fields: (string | undefined)[]) =>
+    keyword === "" || fields.some((field) => (field || "").toLowerCase().includes(keyword));
+
+  const filteredSs = useMemo(
+    () => ssReports.filter((report) => matches([report.department_name, report.author])),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [ssReports, keyword]
+  );
+  const filteredParish = useMemo(
+    () => parishReports.filter((report) => matches([report.department_name, report.area, report.author])),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [parishReports, keyword]
+  );
+  const filteredSg = useMemo(
+    () => sgReports.filter((report) => matches([report.department_name, report.area, report.author])),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [sgReports, keyword]
+  );
+
   if (!isAuthenticated) {
     return (
-      <div className="flex items-center justify-center min-h-[50vh]">
-        <Card className="w-full max-w-sm">
-          <CardHeader>
-            <CardTitle className="text-center">보고서 조회 접근</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={handleLogin} className="space-y-4">
-              <div className="space-y-2">
-                <Input 
-                  type="password" 
-                  placeholder="조회 전용 비밀번호를 입력하세요" 
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                />
-              </div>
-              <Button type="submit" className="w-full" disabled={isCheckingLogin}>
-                {isCheckingLogin ? "확인 중..." : "접속하기"}
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
-      </div>
+      <LoginGate
+        icon={FileText}
+        title="보고서 상세 조회"
+        description="제출된 모든 사역 보고서의 세부 내역을 확인하려면 비밀번호를 입력해 주세요."
+        placeholder="조회 전용 비밀번호"
+        submitLabel="접속하기"
+        value={password}
+        onValueChange={setPassword}
+        onSubmit={handleLogin}
+        isLoading={isCheckingLogin}
+        footnote="비밀번호는 관리자 설정에서 변경할 수 있습니다."
+      />
     );
   }
 
+  const counts: Record<ReportType, number> = {
+    "sunday-school": ssReports.length,
+    parish: parishReports.length,
+    "small-group": sgReports.length,
+  };
+
   return (
-    <div className="space-y-6 max-w-5xl mx-auto">
-      <div className="flex items-center gap-4 border-b pb-4">
-        <Button variant="ghost" size="sm" onClick={() => window.location.href = '/dashboard'}>
-          <ArrowLeft className="w-5 h-5" />
-        </Button>
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">전체 보고서 상세 조회</h1>
-          <p className="text-slate-500">지금까지 제출된 모든 사역 보고서의 세부 내역을 확인합니다.</p>
+    <div className="space-y-5">
+      <PageHeader
+        icon={ChartColumn}
+        tone="brand"
+        title="전체 보고서"
+        description="지금까지 제출된 모든 사역 보고서의 세부 내역을 확인합니다."
+        backHref="/dashboard"
+        backLabel="대시보드로"
+      />
+
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div
+          role="tablist"
+          aria-label="보고서 종류"
+          className="flex w-full items-center gap-0.5 rounded-xl border border-line bg-white p-1 shadow-xs sm:w-auto"
+        >
+          {(["sunday-school", "parish", "small-group"] as ReportType[]).map((type) => {
+            const active = activeTab === type;
+            return (
+              <button
+                key={type}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setActiveTab(type)}
+                className={cn(
+                  "flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg px-3 text-[12.5px] font-semibold transition sm:flex-none",
+                  active ? "bg-brand-800 text-white shadow-sm" : "text-muted hover:bg-canvas hover:text-ink"
+                )}
+              >
+                {REPORT_META[type].label}
+                <span
+                  className={cn(
+                    "tabular rounded-full px-1.5 py-0.5 text-2xs",
+                    active ? "bg-white/15 text-white" : "bg-canvas text-muted"
+                  )}
+                >
+                  {counts[type]}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="relative w-full lg:w-64">
+          <Search
+            aria-hidden
+            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-faint"
+          />
+          <Input
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+            placeholder="부서 · 구역 · 작성자 검색"
+            aria-label="보고서 검색"
+            className="h-10 pl-9 text-[13px]"
+          />
         </div>
       </div>
 
-      <div className="flex gap-2">
-        <Button 
-          variant={activeTab === "sunday" ? "default" : "outline"} 
-          onClick={() => setActiveTab("sunday")}
-        >
-          주일학교 보고서
-        </Button>
-        <Button 
-          variant={activeTab === "parish" ? "default" : "outline"} 
-          onClick={() => setActiveTab("parish")}
-        >
-          교구 보고서
-        </Button>
-        <Button 
-          variant={activeTab === "small-group" ? "default" : "outline"} 
-          onClick={() => setActiveTab("small-group")}
-        >
-          소그룹 보고서
-        </Button>
-      </div>
+      {isLoading && (
+        <div className="flex items-center justify-center rounded-2xl border border-line bg-surface px-4 py-12 text-[13px] text-muted shadow-card">
+          데이터를 불러오는 중입니다...
+        </div>
+      )}
 
-      {isLoading && <div className="text-center text-slate-500 py-10">데이터를 불러오는 중입니다...</div>}
+      {!isLoading && activeTab === "sunday-school" && (
+        <div className="space-y-3 sm:space-y-4">
+          {filteredSs.map((report) => (
+            <Card key={report.id} className="overflow-hidden">
+              <ReportCardHeader
+                type="sunday-school"
+                title={report.department_name}
+                date={report.report_date}
+                author={report.author}
+              />
+              <div className="grid gap-5 px-4 py-4 sm:px-6 sm:py-5 md:grid-cols-2">
+                <div className="space-y-5">
+                  <DetailBlock icon={UserRound} title="예배 담당자">
+                    <InfoRows
+                      rows={[
+                        { label: "설교자", value: report.preacher || "-" },
+                        { label: "사회자", value: report.presider || "-" },
+                        { label: "기도자", value: report.pray_er || "-" },
+                        { label: "찬양 인도", value: report.praise_leader || "-" },
+                      ]}
+                    />
+                  </DetailBlock>
 
-      {!isLoading && activeTab === "sunday" && (
-        <div className="space-y-4">
-          {ssReports.map(report => (
-            <Card key={report.id} className="overflow-hidden border-blue-100">
-              <CardHeader className="bg-blue-50/50 pb-4 border-b border-blue-100">
-                <div className="flex items-center justify-between">
-                  <CardTitle className="text-lg text-blue-800">{report.department_name}</CardTitle>
-                  <span className="text-sm text-slate-500 font-medium">{report.report_date}</span>
-                </div>
-                <div className="text-sm text-slate-600 mt-1">작성자: {report.author}</div>
-              </CardHeader>
-              <CardContent className="pt-6">
-                <div className="grid md:grid-cols-2 gap-6">
-                  <div className="space-y-4">
-                    <div>
-                      <h4 className="font-semibold flex items-center text-slate-700 mb-2">
-                        <User className="w-4 h-4 mr-1 text-blue-500" /> 예배 담당자
-                      </h4>
-                      <ul className="text-sm space-y-1 text-slate-600 bg-slate-50 p-3 rounded-md border border-slate-100">
-                        <li><span className="font-medium">설교자:</span> {report.preacher || "-"}</li>
-                        <li><span className="font-medium">사회자:</span> {report.presider || "-"}</li>
-                        <li><span className="font-medium">기도자:</span> {report.pray_er || "-"}</li>
-                        <li><span className="font-medium">찬양 인도:</span> {report.praise_leader || "-"}</li>
-                      </ul>
-                    </div>
-                    <div>
-                      <h4 className="font-semibold flex items-center text-slate-700 mb-2">
-                        <Users className="w-4 h-4 mr-1 text-green-500" /> 출석 인원
-                      </h4>
-                      <ul className="text-sm space-y-1 text-slate-600 bg-slate-50 p-3 rounded-md border border-slate-100">
-                        <li><span className="font-medium">학생:</span> {report.attendance_student}명</li>
-                        <li><span className="font-medium">교사:</span> {report.attendance_teacher}명</li>
-                        <li><span className="font-medium">새가족:</span> {report.attendance_newcomer}명</li>
-                        <li className="pt-1 mt-1 border-t border-slate-200 font-bold">
-                          총계: {report.attendance_student + report.attendance_teacher + report.attendance_newcomer}명
-                        </li>
-                      </ul>
-                    </div>
-                  </div>
-                  <div className="space-y-4">
-                    <div>
-                      <h4 className="font-semibold flex items-center text-slate-700 mb-2">
-                        <FileText className="w-4 h-4 mr-1 text-purple-500" /> 주간 사역 보고
-                      </h4>
-                      <div className="text-sm text-slate-700 bg-slate-50 p-4 rounded-md border border-slate-100 whitespace-pre-wrap min-h-[120px]">
-                        {report.ministry_report || "내용 없음"}
-                      </div>
-                    </div>
-                    <div>
-                      <h4 className="font-semibold flex items-center text-slate-700 mb-2">
-                        <Calendar className="w-4 h-4 mr-1 text-orange-500" /> 주중 심방 일정
-                      </h4>
-                      <div className="space-y-2">
-                        {report.visitation_schedules && report.visitation_schedules.length > 0 ? (
-                          report.visitation_schedules.map((schedule, idx) => (
-                            <div key={idx} className="flex gap-3 p-3 bg-slate-50 border border-slate-100 rounded-md">
-                              <div className="w-8 h-8 rounded-full bg-white flex items-center justify-center text-sm font-bold border border-slate-200 text-slate-700 shrink-0">
-                                {schedule.day_of_week}
-                              </div>
-                              <div>
-                                <div className="font-medium text-sm">{schedule.target}</div>
-                                {schedule.description && <div className="text-xs text-slate-500 mt-1">{schedule.description}</div>}
-                              </div>
-                            </div>
-                          ))
-                        ) : (
-                          <div className="bg-slate-50 border border-slate-100 rounded-md p-4 text-sm text-slate-500 text-center">
-                            계획된 심방 일정이 없습니다.
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                    {report.students && report.students.length > 0 && (
-                      <div>
-                        <h4 className="font-semibold flex items-center text-slate-700 mb-2">
-                          <Users className="w-4 h-4 mr-1 text-blue-500" /> 학생 출결 내역
-                        </h4>
-                        <div className="bg-slate-50 rounded-md border border-slate-100 divide-y divide-slate-100">
-                          {[...report.students].sort((a, b) => {
+                  <DetailBlock icon={Users} title="출석 인원">
+                    <InfoRows
+                      rows={[
+                        { label: "학생", value: `${report.attendance_student}명` },
+                        { label: "교사", value: `${report.attendance_teacher}명` },
+                        { label: "새가족", value: `${report.attendance_newcomer}명` },
+                        {
+                          label: "총계",
+                          value: `${
+                            report.attendance_student + report.attendance_teacher + report.attendance_newcomer
+                          }명`,
+                          strong: true,
+                        },
+                      ]}
+                    />
+                  </DetailBlock>
+
+                  {report.students && report.students.length > 0 && (
+                    <DetailBlock icon={Users} title={`학생 출결 내역 (${report.students.length}명)`}>
+                      <div className="scroll-soft max-h-72 divide-y divide-line-soft overflow-y-auto rounded-xl border border-line-soft bg-canvas/40 px-3.5">
+                        {[...report.students]
+                          .sort((a, b) => {
                             const aGrade = a.grade || "";
                             const bGrade = b.grade || "";
                             if (aGrade !== bGrade) return aGrade.localeCompare(bGrade);
-                            
+
                             const aClass = a.classGroup || "";
                             const bClass = b.classGroup || "";
                             if (aClass !== bClass) return aClass.localeCompare(bClass);
-                            
+
                             return (a.name || "").localeCompare(b.name || "");
-                          }).map((student, idx) => (
-                            <div key={idx} className="p-3 text-sm flex items-start gap-2">
-                              {student.isAttended ? (
-                                <CheckCircle className="w-4 h-4 text-green-500 mt-0.5 shrink-0" />
-                              ) : (
-                                <XCircle className="w-4 h-4 text-red-500 mt-0.5 shrink-0" />
-                              )}
-                              <div>
-                                <span className="font-medium mr-2">{student.name}</span>
-                                <span className="text-xs text-slate-500 bg-slate-200 px-1.5 py-0.5 rounded mr-2">
+                          })
+                          .map((student, idx) => (
+                            <div key={idx} className="flex items-start gap-2 py-2">
+                              <span
+                                className={cn(
+                                  "mt-0.5 h-2 w-2 shrink-0 rounded-full",
+                                  student.isAttended ? "bg-brand-500" : "bg-red-400"
+                                )}
+                              />
+                              <div className="min-w-0 text-[12.5px] leading-relaxed">
+                                <span className="font-semibold text-ink">{student.name}</span>
+                                <span className="ml-1.5 text-2xs text-faint">
                                   {student.grade}학년 {student.classGroup}반
                                 </span>
-                                {student.reason && <span className="text-slate-600">({student.reason})</span>}
+                                {student.reason && <span className="ml-1 text-muted">({student.reason})</span>}
                               </div>
                             </div>
                           ))}
-                        </div>
                       </div>
-                    )}
-                  </div>
+                    </DetailBlock>
+                  )}
                 </div>
-              </CardContent>
+
+                <div className="space-y-5">
+                  <DetailBlock icon={FileText} title="주간 사역 보고">
+                    <p className="min-h-[7rem] whitespace-pre-wrap rounded-xl border border-line-soft bg-canvas/40 p-3.5 text-[12.5px] leading-relaxed text-ink-soft">
+                      {report.ministry_report || "내용 없음"}
+                    </p>
+                  </DetailBlock>
+
+                  <DetailBlock icon={Calendar} title="주중 심방 일정">
+                    <ScheduleRows items={report.visitation_schedules || []} />
+                  </DetailBlock>
+                </div>
+              </div>
             </Card>
           ))}
-          {ssReports.length === 0 && <div className="text-center py-10 text-slate-500">제출된 주일학교 보고서가 없습니다.</div>}
+          {filteredSs.length === 0 && (
+            <p className="rounded-2xl border border-dashed border-line-strong/70 px-4 py-12 text-center text-[13px] text-muted">
+              {keyword ? "검색 결과가 없습니다." : "제출된 주일학교 보고서가 없습니다."}
+            </p>
+          )}
         </div>
       )}
 
       {!isLoading && activeTab === "parish" && (
-        <div className="space-y-4">
-          {parishReports.map(report => (
-            <Card key={report.id} className="overflow-hidden border-green-100">
-              <CardHeader className="bg-green-50/50 pb-4 border-b border-green-100">
-                <div className="flex items-center justify-between">
-                  <CardTitle className="text-lg text-green-800">{report.department_name} - {report.area}구역</CardTitle>
-                  <span className="text-sm text-slate-500 font-medium">{report.report_date}</span>
-                </div>
-                <div className="text-sm text-slate-600 mt-1">작성자: {report.author}</div>
-              </CardHeader>
-              <CardContent className="pt-6">
-                <div className="grid md:grid-cols-2 gap-6">
-                  {/* 출결 내역 */}
-                  <div>
-                    <h4 className="font-semibold flex items-center text-slate-700 mb-2">
-                      <Users className="w-4 h-4 mr-1 text-blue-500" /> 성도 출결 내역
-                    </h4>
-                    <div className="bg-slate-50 rounded-md border border-slate-100 divide-y divide-slate-100">
-                      {report.attendance_records && report.attendance_records.length > 0 ? (
-                        report.attendance_records.map((att, idx) => (
-                          <div key={idx} className="p-3 text-sm flex items-start gap-2">
-                            {att.status === 'present' ? (
-                              <CheckCircle className="w-4 h-4 text-green-500 mt-0.5 shrink-0" />
-                            ) : (
-                              <XCircle className="w-4 h-4 text-red-500 mt-0.5 shrink-0" />
-                            )}
-                            <div>
-                              <span className="font-medium mr-2">{att.member_name}</span>
-                              {att.notes && <span className="text-slate-500">({att.notes})</span>}
-                            </div>
-                          </div>
-                        ))
-                      ) : (
-                        <div className="p-4 text-sm text-slate-500 text-center">기록된 출결이 없습니다.</div>
-                      )}
-                    </div>
+        <div className="space-y-3 sm:space-y-4">
+          {filteredParish.map((report) => (
+            <Card key={report.id} className="overflow-hidden">
+              <ReportCardHeader
+                type="parish"
+                title={`${report.department_name} - ${report.area}구역`}
+                date={report.report_date}
+                author={report.author}
+              />
+              <div className="grid gap-5 px-4 py-4 sm:px-6 sm:py-5 md:grid-cols-2">
+                <DetailBlock icon={Users} title={`성도 출결 내역 (${report.attendance_records?.length || 0}명)`}>
+                  <div className="scroll-soft max-h-72 divide-y divide-line-soft overflow-y-auto rounded-xl border border-line-soft bg-canvas/40 px-3.5">
+                    {report.attendance_records && report.attendance_records.length > 0 ? (
+                      report.attendance_records.map((att, idx) => (
+                        <AttendanceLine key={idx} name={att.member_name} status={att.status} notes={att.notes} />
+                      ))
+                    ) : (
+                      <p className="py-4 text-center text-xs text-muted">기록된 출결이 없습니다.</p>
+                    )}
                   </div>
-                  
-                  {/* 심방 일정 */}
-                  <div>
-                    <h4 className="font-semibold flex items-center text-slate-700 mb-2">
-                      <Calendar className="w-4 h-4 mr-1 text-orange-500" /> 주중 심방 일정
-                    </h4>
-                    <div className="space-y-2">
-                      {report.visitation_schedules && report.visitation_schedules.length > 0 ? (
-                        report.visitation_schedules.map((schedule, idx) => (
-                          <div key={idx} className="flex gap-3 p-3 bg-slate-50 border border-slate-100 rounded-md">
-                            <div className="w-8 h-8 rounded-full bg-white flex items-center justify-center text-sm font-bold border border-slate-200 text-slate-700 shrink-0">
-                              {schedule.day_of_week}
-                            </div>
-                            <div>
-                              <div className="font-medium text-sm">{schedule.target}</div>
-                              {schedule.description && <div className="text-xs text-slate-500 mt-1">{schedule.description}</div>}
-                            </div>
-                          </div>
-                        ))
-                      ) : (
-                        <div className="bg-slate-50 border border-slate-100 rounded-md p-4 text-sm text-slate-500 text-center">
-                          계획된 심방 일정이 없습니다.
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </CardContent>
+                </DetailBlock>
+
+                <DetailBlock icon={Calendar} title="주중 심방 일정">
+                  <ScheduleRows items={report.visitation_schedules || []} />
+                </DetailBlock>
+              </div>
             </Card>
           ))}
-          {parishReports.length === 0 && <div className="text-center py-10 text-slate-500">제출된 교구 보고서가 없습니다.</div>}
+          {filteredParish.length === 0 && (
+            <p className="rounded-2xl border border-dashed border-line-strong/70 px-4 py-12 text-center text-[13px] text-muted">
+              {keyword ? "검색 결과가 없습니다." : "제출된 교구 보고서가 없습니다."}
+            </p>
+          )}
         </div>
       )}
 
       {!isLoading && activeTab === "small-group" && (
-        <div className="space-y-4">
-          {sgReports.map(report => (
-            <Card key={report.id} className="overflow-hidden border-amber-100">
-              <CardHeader className="bg-amber-50/50 pb-4 border-b border-amber-100">
-                <div className="flex items-center justify-between">
-                  <CardTitle className="text-lg text-amber-800">{formatDeptAndGroup(report.department_name, report.area)}</CardTitle>
-                  <span className="text-sm text-slate-500 font-medium">{report.report_date}</span>
+        <div className="space-y-3 sm:space-y-4">
+          {filteredSg.map((report) => (
+            <Card key={report.id} className="overflow-hidden">
+              <ReportCardHeader
+                type="small-group"
+                title={formatDeptAndGroup(report.department_name, report.area)}
+                date={report.report_date}
+                author={report.author}
+              />
+              <div className="grid gap-5 px-4 py-4 sm:px-6 sm:py-5 md:grid-cols-2">
+                <div className="space-y-5">
+                  <DetailBlock icon={Users} title="모임 인원">
+                    <InfoRows rows={[{ label: "총 출석", value: `${report.meeting_attendees || 0}명`, strong: true }]} />
+                  </DetailBlock>
+
+                  <DetailBlock icon={UserRound} title={`성도 출결 내역 (${report.attendance_records?.length || 0}명)`}>
+                    <div className="scroll-soft max-h-72 divide-y divide-line-soft overflow-y-auto rounded-xl border border-line-soft bg-canvas/40 px-3.5">
+                      {report.attendance_records && report.attendance_records.length > 0 ? (
+                        report.attendance_records.map((att, idx) => (
+                          <AttendanceLine key={idx} name={att.member_name} status={att.status} notes={att.notes} />
+                        ))
+                      ) : (
+                        <p className="py-4 text-center text-xs text-muted">기록된 출결이 없습니다.</p>
+                      )}
+                    </div>
+                  </DetailBlock>
                 </div>
-                <div className="text-sm text-slate-600 mt-1">작성자: {report.author}</div>
-              </CardHeader>
-              <CardContent className="pt-6">
-                <div className="grid md:grid-cols-2 gap-6">
-                  {/* 출결 및 인원 */}
-                  <div className="space-y-4">
-                    <div>
-                      <h4 className="font-semibold flex items-center text-slate-700 mb-2">
-                        <Users className="w-4 h-4 mr-1 text-amber-500" /> 모임 인원
-                      </h4>
-                      <ul className="text-sm space-y-1 text-slate-600 bg-slate-50 p-3 rounded-md border border-slate-100">
-                        <li><span className="font-medium">총 출석:</span> {report.meeting_attendees || 0}명</li>
-                      </ul>
-                    </div>
-                    <div>
-                      <h4 className="font-semibold flex items-center text-slate-700 mb-2">
-                        <User className="w-4 h-4 mr-1 text-blue-500" /> 성도 출결 내역
-                      </h4>
-                      <div className="bg-slate-50 rounded-md border border-slate-100 divide-y divide-slate-100">
-                        {report.attendance_records && report.attendance_records.length > 0 ? (
-                          report.attendance_records.map((att, idx) => (
-                            <div key={idx} className="p-3 text-sm flex items-start gap-2">
-                              {att.status === 'present' ? (
-                                <CheckCircle className="w-4 h-4 text-green-500 mt-0.5 shrink-0" />
-                              ) : (
-                                <XCircle className="w-4 h-4 text-red-500 mt-0.5 shrink-0" />
-                              )}
-                              <div>
-                                <span className="font-medium mr-2">{att.member_name}</span>
-                                {att.notes && <span className="text-slate-500">({att.notes})</span>}
-                              </div>
-                            </div>
-                          ))
-                        ) : (
-                          <div className="p-4 text-sm text-slate-500 text-center">기록된 출결이 없습니다.</div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                  
-                  {/* 보고 사항 */}
-                  <div>
-                    <h4 className="font-semibold flex items-center text-slate-700 mb-2">
-                      <MessageSquare className="w-4 h-4 mr-1 text-purple-500" /> 보고 사항 (심방 요청 및 기도제목)
-                    </h4>
-                    <div className="text-sm text-slate-700 bg-slate-50 p-4 rounded-md border border-slate-100 whitespace-pre-wrap min-h-[150px]">
-                      {report.ministry_report || "내용 없음"}
-                    </div>
-                  </div>
-                </div>
-              </CardContent>
+
+                <DetailBlock icon={MessageSquare} title="보고 사항 (심방 요청 및 기도제목)">
+                  <p className="min-h-[9rem] whitespace-pre-wrap rounded-xl border border-line-soft bg-canvas/40 p-3.5 text-[12.5px] leading-relaxed text-ink-soft">
+                    {report.ministry_report || "내용 없음"}
+                  </p>
+                </DetailBlock>
+              </div>
             </Card>
           ))}
-          {sgReports.length === 0 && <div className="text-center py-10 text-slate-500">제출된 소그룹 보고서가 없습니다.</div>}
+          {filteredSg.length === 0 && (
+            <p className="rounded-2xl border border-dashed border-line-strong/70 px-4 py-12 text-center text-[13px] text-muted">
+              {keyword ? "검색 결과가 없습니다." : "제출된 소그룹 보고서가 없습니다."}
+            </p>
+          )}
         </div>
       )}
     </div>
   );
-}
-
-// Users 아이콘 추가 임포트용 컴포넌트
-function Users(props: any) {
-  return (
-    <svg
-      {...props}
-      xmlns="http://www.w3.org/2000/svg"
-      width="24"
-      height="24"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-      <circle cx="9" cy="7" r="4" />
-      <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
-      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-    </svg>
-  )
 }

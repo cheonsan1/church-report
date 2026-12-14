@@ -1,23 +1,27 @@
-import * as React from "react"
-import { cn } from "@/lib/utils"
+import * as React from "react";
+import { cn } from "@/lib/utils";
 
-export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {}
+export type InputProps = React.InputHTMLAttributes<HTMLInputElement>;
 
 const Input = React.forwardRef<HTMLInputElement, InputProps>(
-  ({ className, type, ...props }, ref) => {
-    return (
-      <input
-        type={type}
-        className={cn(
-          "flex h-10 w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm ring-offset-white file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:border-primary disabled:cursor-not-allowed disabled:opacity-50",
-          className
-        )}
-        ref={ref}
-        {...props}
-      />
-    )
-  }
-)
-Input.displayName = "Input"
+  ({ className, type, ...props }, ref) => (
+    <input
+      ref={ref}
+      type={type}
+      className={cn(
+        "flex h-11 w-full min-w-0 rounded-xl border border-line bg-white px-3.5 text-sm text-ink shadow-xs outline-none transition",
+        "placeholder:text-faint",
+        "hover:border-line-strong",
+        "focus-visible:border-brand-400 focus-visible:ring-4 focus-visible:ring-brand-500/12",
+        "disabled:cursor-not-allowed disabled:bg-canvas disabled:text-muted disabled:opacity-70",
+        "aria-[invalid=true]:border-red-300 aria-[invalid=true]:focus-visible:ring-red-500/15",
+        "file:border-0 file:bg-transparent file:text-sm file:font-medium",
+        className
+      )}
+      {...props}
+    />
+  )
+);
+Input.displayName = "Input";
 
-export { Input }
+export { Input };
